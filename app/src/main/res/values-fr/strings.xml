@@ -367,4 +367,5 @@
     <string name="settings_journal_hint">MG4Eye note tout seul ce qui se passe dans MG4Eye/journal sur la clé : rapport, clignotant, écran affiché, erreurs. Ce bouton y ajoute le journal d’Android. Ni image, ni position.</string>
     <string name="settings_journal_done">Journal enregistré : %1$s</string>
     <string name="settings_journal_failed">Branche d’abord une clé USB</string>
+    <string name="settings_journal_auto">Journal automatique sur la clé USB</string>
 </resources>

@@ -371,6 +371,9 @@ public final class SettingsDialogController {
             UiPrefs.setSafetyWarningEnabled(prefs, checked);
             onSafetyWarningChanged.run();
         });
+        Switch journal = dialog.findViewById(R.id.switchJournal);
+        journal.setChecked(prefs.getBoolean(UiPrefs.KEY_JOURNAL, true));
+        journal.setOnCheckedChangeListener((btn, checked) -> prefs.edit().putBoolean(UiPrefs.KEY_JOURNAL, checked).apply());
         for (int i = 0; i < 2; i++) {
             Switch turn = dialog.findViewById(i == 0 ? R.id.switchOrbitInvertX : R.id.switchOrbitInvertY);
             String key = i == 0 ? UiPrefs.KEY_ORBIT_INVERT_X : UiPrefs.KEY_ORBIT_INVERT_Y;
@@ -706,6 +709,7 @@ public final class SettingsDialogController {
                         dialog.findViewById(R.id.switchAmbientBrightness),
                         views.swShowStatusBar,
                         views.swSmoothEntry,
+                        dialog.findViewById(R.id.switchJournal),
                         dialog.findViewById(R.id.switchOrbitInvertX),
                         dialog.findViewById(R.id.switchOrbitInvertY),
                         views.swLockTileResizing,

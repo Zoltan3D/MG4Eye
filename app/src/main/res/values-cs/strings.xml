@@ -445,4 +445,5 @@
     <string name="settings_journal_hint">MG4Eye sám zapisuje dění do MG4Eye/journal na USB disku: řazení, blinkr, zobrazená obrazovka, chyby. Toto tlačítko přidá záznam systému Android. Bez obrázků a polohy.</string>
     <string name="settings_journal_done">Záznam uložen: %1$s</string>
     <string name="settings_journal_failed">Nejprve připojte USB disk</string>
+    <string name="settings_journal_auto">Automatický záznam na USB disk</string>
 </resources>

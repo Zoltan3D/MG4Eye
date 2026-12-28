@@ -68,7 +68,10 @@ public final class UsbJournal {
     }
 
     private static void flush() {
-        synchronized (waiting) { if (waiting.length() == 0) return; }
+        synchronized (waiting) {
+            if (waiting.length() == 0) return;
+            if (!UiPrefs.getPrefs(app).getBoolean(UiPrefs.KEY_JOURNAL, true)) { waiting.setLength(0); return; }
+        }
         if (!StorageIoGate.begin()) return;
         try {
             if (file == null || !file.isFile() || file.length() > FILE) {

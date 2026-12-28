@@ -123,6 +123,8 @@ public final class UiPrefs {
     public static final String KEY_SHOW_STATUS_BAR = "showStatusBar";
     public static final String KEY_ALLOW_BETA_UPDATES = "allowBetaUpdates";
     public static final String KEY_SMOOTH_ENTRY = "smoothEntry";
+    /** Notes what happens on the stick; on until everything has proven itself in the car. */
+    public static final String KEY_JOURNAL = "journalOnStick";
     /** Turning the 3D view with the finger, the other way round. */
     public static final String KEY_ORBIT_INVERT_X = "orbitInvertSideways", KEY_ORBIT_INVERT_Y = "orbitInvertUpDown";
     public static final String KEY_OVERLAY_RESIZE_LOCKED = "overlayResizeLocked";

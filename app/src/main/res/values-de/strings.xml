@@ -444,4 +444,5 @@
     <string name="settings_journal_hint">MG4Eye notiert selbst in MG4Eye/journal auf dem Stick, was passiert: Gang, Blinker, angezeigter Bildschirm, Fehler. Diese Taste fügt das Android-Protokoll hinzu. Keine Bilder, keine Position.</string>
     <string name="settings_journal_done">Protokoll gespeichert: %1$s</string>
     <string name="settings_journal_failed">Bitte zuerst einen USB-Stick einstecken</string>
+    <string name="settings_journal_auto">Automatisches Protokoll auf dem USB-Stick</string>
 </resources>

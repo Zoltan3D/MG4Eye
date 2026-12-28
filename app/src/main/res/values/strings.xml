@@ -446,4 +446,5 @@
     <string name="settings_journal_hint">MG4Eye notes by itself what happens in MG4Eye/journal on the stick: gear, indicator, screen shown, errors. This button adds what Android noted. No pictures, no position.</string>
     <string name="settings_journal_done">Report saved: %1$s</string>
     <string name="settings_journal_failed">Plug in a USB stick first</string>
+    <string name="settings_journal_auto">Automatic journal on the USB stick</string>
 </resources>
