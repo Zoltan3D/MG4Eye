@@ -1,5 +1,6 @@
 package com.drivehub.kamera.mosaic;
 
+import com.drivehub.kamera.guard.AbsenceReport;
 import com.drivehub.kamera.park.LineFinder;
 import com.drivehub.kamera.park.ParkAssist;
 import com.drivehub.kamera.park.ParkSpot;
@@ -10,7 +11,7 @@ public final class MosaicController {
     /** Small text store; the car uses the app preferences. */
     public interface Store { String get(String key); void put(String key, String value); }
 
-    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PANELS = "mosaicTightParking", KEY_PARKED = "mosaicParkedKerb";
+    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PANELS = "mosaicTightParking", KEY_PARKED = "mosaicParkedKerb", KEY_GLASS = "mosaicGlass";
     private static final int UNKNOWN = 0, P = 1, R = 2, N = 3;
     public final MosaicState state = new MosaicState();
     private final Store store;
@@ -28,6 +29,8 @@ public final class MosaicController {
     public MosaicController(Store store) {
         this.store = store;
         state.panels = "on".equals(store.get(KEY_PANELS));
+        String see = store.get(KEY_GLASS);
+        state.glass = "2".equals(see) ? 2 : "1".equals(see) ? 1 : 0;
         String kerbSide = store.get(KEY_PARKED);
         parkedKerb = kerbSide == null ? "" : kerbSide;
         load(MosaicScene.MANUAL);
@@ -35,6 +38,9 @@ public final class MosaicController {
 
     /** @return true when the camera cells must be rebuilt */
     public boolean vehicle(int gear, boolean reversing, float kmh, boolean left, boolean right) {
+        // Reversing always brings the cameras back, whatever was being watched.
+        boolean interrupted = reversing && state.screen != MosaicState.Screen.CAMERAS;
+        if (interrupted) { state.screen = MosaicState.Screen.CAMERAS; state.playing = false; }
         if (left != right) lastLeft = left;
         this.left = left; this.right = right; this.gear = gear;
         boolean changed = state.reversing != reversing;
@@ -45,12 +51,36 @@ public final class MosaicController {
         if (state.editing && !state.canEdit) { leaveEditing(); changed = true; }
         if (reversing && changed) { state.zoomed = -1; }
         changed |= leaving(kmh, still);
-        return refresh() | changed;
+        return refresh() | changed | interrupted;
     }
 
-    public void opened() { kerb = false; state.park = null; state.zoomed = -1; leaveEditing(); state.toast = ""; refresh(); }
+    public void opened() { kerb = false; state.park = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.toast = ""; refresh(); }
 
     public boolean toggleKerb() { kerb = !kerb; state.zoomed = -1; return refresh(); }
+
+    // ---- videos ----
+    public void openVideos(int tab) { state.screen = MosaicState.Screen.VIDEOS; state.tab = tab; state.page = 0; state.unseen = false; state.zoomed = -1; leaveEditing(); }
+    /** One step back; false when the cameras are already on screen. */
+    public boolean back() {
+        if (state.screen == MosaicState.Screen.CAMERAS) return false;
+        state.playing = false;
+        state.screen = state.screen == MosaicState.Screen.REPLAY ? MosaicState.Screen.VIDEOS : MosaicState.Screen.CAMERAS;
+        return true;
+    }
+    public void page(int step) { state.page = Math.max(0, Math.min(VideosPanel.pages(state) - 1, state.page + step)); }
+    /** Surveillance ended: straight to the pictures when something happened, one line otherwise. */
+    public void returned(AbsenceReport report) {
+        state.absence = report;
+        state.watching = false;
+        if (report == null) return;
+        if (report.notable()) { openVideos(0); state.unseen = false; }
+        else state.toast = VideosPanel.summary(state, report, state.french);
+    }
+    public void play(String title, double at, double length, float[] marks) {
+        state.screen = MosaicState.Screen.REPLAY; state.playing = true; state.replayFlat = false; state.replayTitle = title;
+        state.replayAt = at; state.replayLength = length; state.replayMarks = marks;
+    }
+    public void glass() { state.glass = (state.glass + 1) % 3; store.put(KEY_GLASS, String.valueOf(state.glass)); }
 
     // ---- parking help ----
     /** Parked at the kerb and the indicator points to the road: show the way out without a single tap. */

@@ -19,7 +19,7 @@ public final class MosaicState {
     public float dragX, dragY;
     public Rec rec = Rec.OFF;
     /** View in a cell; the parking help has its own fixed screen. */
-    public TileKind kind(int cell) { return park == null ? layout.tile(cell) : cell == 0 ? TileKind.TOP : TileKind.REAR; }
+    public TileKind kind(int cell) { return screen == Screen.REPLAY ? VideosPanel.kind(this, cell) : park == null ? layout.tile(cell) : cell == 0 ? TileKind.TOP : TileKind.REAR; }
     public int rearCm = -1, frontCm = -1, level = -1;
     /** Cameras with a usable picture, one bit each (left, right, front, rear). */
     public int cameras = 15;
@@ -29,5 +29,25 @@ public final class MosaicState {
     public ParkPanel.Grip grip = ParkPanel.Grip.NONE;
     /** The space was laid onto painted lines. */
     public boolean onLines;
+    public enum Screen { CAMERAS, VIDEOS, REPLAY }
+    public Screen screen = Screen.CAMERAS;
+    /** Last surveillance, or null. */
+    public com.drivehub.kamera.guard.AbsenceReport absence;
+    public VideosPanel.Clip[] clips = {};
+    /** 0 absence, 1 drives. */
+    public int tab, page;
+    /** Added to UTC to get the time on the wall. */
+    public long zoneMs;
+    public boolean playing, replayFlat;
+    public double replayAt, replayLength;
+    /** Seconds in the recording where something happened. */
+    public float[] replayMarks = {};
+    public String replayTitle = "";
+    /** The other app asked for surveillance and it is running. */
+    public boolean watching;
+    /** Something notable happened and nobody has looked yet. */
+    public boolean unseen;
+    /** How see-through the car is: 0 solid to 2 nearly gone. */
+    public int glass;
     public String message = "", toast = "";
 }

@@ -8,7 +8,8 @@ import com.drivehub.kamera.park.ParkSpot;
  * sits on the rail next to the driver. Sizes are for the 640 px high MG4 image area and scale with the height.
  */
 public final class MosaicChrome {
-    public enum Action { NONE, CLOSE, ARRANGE, DONE, RESET, KERB, SAVE_EVENT, SETTINGS, PANELS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO }
+    public enum Action { NONE, CLOSE, ARRANGE, DONE, RESET, KERB, SAVE_EVENT, SETTINGS, PANELS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO,
+            VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS }
     public static final class Hit {
         public final Action action;
         public final int index;
@@ -17,16 +18,21 @@ public final class MosaicChrome {
 
     public static final int BACK = 0xFF080A0D, PANEL = 0xF214181F, KEY = 0xFF1B212A, LINE = 0xFF2C3540, TEXT = 0xFFF2F5F8,
             MUTED = 0xFF9AA7B5, ACCENT = 0xFF8AB8FF, RED = 0xFFFF4B4B, AMBER = 0xFFFFC23D, GREEN = 0xFF53D68A;
-    private static final Action[] RAIL = {Action.CLOSE, Action.SAVE_EVENT, Action.KERB, Action.ARRANGE, Action.SETTINGS},
+    private static final Action[] RAIL = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.ARRANGE, Action.SETTINGS},
             /** Arranging needs P, parking does not: they share the fourth place. */
-            RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.KERB, Action.PARK, Action.SETTINGS};
+            RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.PARK, Action.SETTINGS};
     /** Reversing: nothing to think about, nothing to press by mistake. */
-    private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, Action.KERB}, RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, Action.PARK};
-    private static final Action[] RAIL_EDIT = {Action.DONE, Action.RESET, Action.PANELS};
-    private static Action[] rail(MosaicState m) { return m.editing ? RAIL_EDIT : m.park != null ? RAIL_PARK : m.reversing ? RAIL_REVERSE : m.canEdit ? RAIL : RAIL_DRIVE; }
+    private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB},
+            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS};
+    private static final Action[] RAIL_EDIT = {Action.DONE, Action.RESET, Action.PANELS, Action.GLASS};
+    private static Action[] rail(MosaicState m) {
+        if (m.screen != MosaicState.Screen.CAMERAS) return m.screen == MosaicState.Screen.VIDEOS ? RAIL_VIDEOS : RAIL_REPLAY;
+        return m.editing ? RAIL_EDIT : m.park != null ? RAIL_PARK : m.reversing ? RAIL_REVERSE : m.canEdit ? RAIL : RAIL_DRIVE;
+    }
 
     private int width, height;
     private final ParkPanel parkPanel = new ParkPanel();
+    private final VideosPanel videos = new VideosPanel();
     private float s = 1;
 
     public void size(int width, int height) { this.width = width; this.height = height; s = height / 640f; }
@@ -36,6 +42,7 @@ public final class MosaicChrome {
 
     /** Camera cells in pixels; arranging leaves room below for the ready-made arrangements. */
     public int[][] cells(MosaicState m) {
+        if (m.screen == MosaicState.Screen.REPLAY) return videos.cells(m, width, height, Math.round(rail()), s);
         if (m.park != null) return parkPanel.cells(width, height, Math.round(rail()), s);
         int gap = Math.round(8 * s), left = Math.round(rail()), w = width - left, h = height - (m.editing ? Math.round(strip()) : 0);
         int[][] out = new int[m.layout.size()][];
@@ -46,8 +53,8 @@ public final class MosaicChrome {
 
     // ---- geometry shared by drawing and touch ----
     private float[] key(int i) {
-        // Five fixed places: a key never moves under the finger when the situation changes.
-        float size = 80 * s, gap = (height - 5 * size) / 6;
+        // Six fixed places: a key never moves under the finger when the situation changes.
+        float size = 80 * s, gap = (height - 6 * size) / 7;
         return new float[]{8 * s, gap + i * (size + gap), size, size};
     }
     private float[] template(int i) {
@@ -85,11 +92,14 @@ public final class MosaicChrome {
             // Whole rail height is touchable: no dead zone between keys.
             int best = -1; float distance = Float.MAX_VALUE;
             for (int i = 0; i < rail.length; i++) {
+                if (rail[i] == null) continue;
                 float[] k = key(i); float d = Math.abs(y - k[1] - k[3] / 2);
                 if (d < distance) { distance = d; best = i; }
             }
-            return new Hit(distance < 62 * s && rail[best] != null ? rail[best] : Action.NONE, -1);
+            return new Hit(distance < 54 * s ? rail[best] : Action.NONE, -1);
         }
+        if (m.screen == MosaicState.Screen.VIDEOS) return videos.hit(m, width, height, rail(), s, x, y);
+        if (m.screen == MosaicState.Screen.REPLAY) return videos.hitPlayer(m, width, height, rail(), s, x, y);
         if (m.park != null) return new Hit(parkPanel.hit(m.park, width, height, rail(), s, x, y), -1);
         if (m.editing) for (int i = 0; i < MosaicTemplate.values().length; i++) if (in(template(i), x, y)) return new Hit(Action.TEMPLATE, i);
         if (m.editing) for (int i = 0; i < MosaicScene.values().length; i++) if (in(tab(i), x, y)) return new Hit(Action.SCENE, i);
@@ -104,6 +114,22 @@ public final class MosaicChrome {
 
     // ---- drawing ----
     public void draw(Painter p, MosaicState m) {
+        if (m.screen != MosaicState.Screen.CAMERAS) {
+            p.fillRound(0, 0, rail() - 0.5f, height, 0, BACK);
+            if (m.screen == MosaicState.Screen.VIDEOS) videos.draw(p, m, width, height, rail(), s);
+            else {
+                int[][] shown = cells(m);
+                for (int i = 0; i < shown.length; i++) {
+                    p.cornerMask(shown[i][0], shown[i][1], shown[i][2], shown[i][3], 20 * s, BACK);
+                    if (shown.length > 1) p.text(m.kind(i).label(m.french), shown[i][0] + 22 * s, shown[i][1] + 30 * s, 23 * s, true, Painter.LEFT, TEXT);
+                }
+                videos.drawPlayer(p, m, width, height, rail(), s);
+            }
+            rail(p, m);
+            if (!m.message.isEmpty() && m.screen == MosaicState.Screen.REPLAY) banner(p, m.message, (height - 72 * s) / 2, AMBER);
+            if (!m.toast.isEmpty()) banner(p, m.toast, height - 100 * s, ACCENT);
+            return;
+        }
         p.fillRound(0, 0, rail() - 0.5f, height, 0, BACK);
         int[][] cells = m.zoomed >= 0 ? new int[][]{fullCell()} : cells(m);
         for (int i = 0; i < cells.length; i++) cell(p, m, cells[i], m.zoomed >= 0 ? m.zoomed : i);
@@ -164,7 +190,7 @@ public final class MosaicChrome {
             if (rail[i] == null) continue;
             float[] k = key(i);
             float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2;
-            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.PARK && m.park != null || rail[i] == Action.PANELS && m.panels;
+            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.PARK && m.park != null || rail[i] == Action.PANELS && m.panels || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat;
             boolean off = rail[i] == Action.ARRANGE && !m.canEdit;
             p.fillRound(k[0], k[1], k[2], k[3], 22 * s, on ? ACCENT : KEY);
             int ink = on ? 0xFF0A1420 : off ? 0xFF5A6673 : TEXT;
@@ -179,6 +205,16 @@ public final class MosaicChrome {
                 case PANELS: // car between two upright neighbours
                     p.strokeRound(cx - 10 * s, cy - 20 * s, 20 * s, 40 * s, 8 * s, 4 * s, ink);
                     p.fillRound(cx - 27 * s, cy - 20 * s, 7 * s, 40 * s, 3 * s, ink); p.fillRound(cx + 20 * s, cy - 20 * s, 7 * s, 40 * s, 3 * s, ink); break;
+                case BACK: line(p, ink, false, cx + 9 * s, cy - 18 * s, cx - 10 * s, cy, cx + 9 * s, cy + 18 * s); break;
+                case VIDEOS: // film strip with a play mark, and a red dot when something waits to be seen
+                    p.strokeRound(cx - 25 * s, cy - 19 * s, 50 * s, 38 * s, 9 * s, 4 * s, ink);
+                    p.fillPolygon(new float[]{cx - 6 * s, cy - 10 * s, cx + 11 * s, cy, cx - 6 * s, cy + 10 * s}, ink);
+                    if (m.unseen) { p.circle(cx + 27 * s, cy - 25 * s, 12 * s, KEY); p.circle(cx + 27 * s, cy - 25 * s, 9 * s, RED); } break;
+                case FLAT: // four pictures
+                    for (int j = 0; j < 4; j++) p.fillRound(cx - 23 * s + (j % 2) * 25 * s, cy - 18 * s + (j / 2) * 20 * s, 21 * s, 16 * s, 4 * s, ink); break;
+                case GLASS: // see-through car
+                    p.strokeRound(cx - 13 * s, cy - 24 * s, 26 * s, 48 * s, 11 * s, 4 * s, ink);
+                    for (int j = -1; j <= 1; j++) p.polyline(new float[]{cx - 7 * s, cy + j * 12 * s + 5 * s, cx + 7 * s, cy + j * 12 * s - 5 * s}, false, 3 * s, ink); break;
                 case PARK: // the road sign
                     p.strokeRound(cx - 24 * s, cy - 24 * s, 48 * s, 48 * s, 12 * s, 4 * s, ink);
                     p.text("P", cx, cy, 36 * s, true, Painter.CENTER, ink); break;

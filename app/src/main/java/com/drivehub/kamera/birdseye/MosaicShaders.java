@@ -13,7 +13,7 @@ final class MosaicShaders {
 
     /** Bowl painted by the four cameras, evened out in brightness, with a soft shadow under the car. */
     static final String GROUND_FRAGMENT = BowlShaders.PRECISION
-            + "uniform sampler2D tex0,tex1,tex2,tex3;uniform vec4 uLive,uGain,uCar;uniform float uBodyMask,uPanel;uniform vec3 uFog;"
+            + "uniform sampler2D tex0,tex1,tex2,tex3;uniform vec4 uLive,uGain,uCar;uniform float uBodyMask,uPanel,uKeep,uShade;uniform vec3 uFog;"
             + "varying vec2 t0,t1,t2,t3,g;varying vec4 w;\n"
             + PackedUyvyShader.SAMPLING + BirdseyeRearMask.GLSL
             + "void main(){vec4 k=max(w,vec4(0.0))*uLive;vec2 s=vec2(720.0,480.0);"
@@ -24,11 +24,21 @@ final class MosaicShaders {
             + "if(k.z>0.002)c+=k.z*uGain.z*camera(tex2,t2*s);"
             + "if(k.w>0.002)c+=k.w*uGain.w*camera(tex3,t3*s);"
             + "c=sum>0.004?c/sum:uFog;float seen=min(1.0,sum);if(uPanel<0.5)c=mix(uFog,c,seen);"
+            // Filling the memory of the ground: only what a camera really sees.
+            + "if(uKeep>0.5){if(seen<0.6)discard;gl_FragColor=vec4(c,1.0);return;}"
             // Metres keep the distance inside mediump range.
             + "vec2 q=(abs(g-uCar.xy)-uCar.zw)*0.001+0.30;"
             + "float d=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-0.30;"
-            + "if(uPanel<0.5)c*=1.0-0.82*(1.0-smoothstep(-0.10,0.34,d));"
+            + "if(uPanel<0.5)c*=1.0-uShade*(1.0-smoothstep(-0.10,0.34,d));"
             + "gl_FragColor=vec4(c,uPanel>0.5?seen:1.0);}";
+
+    /** The remembered ground under the car. */
+    static final String MEMORY_VERTEX =
+            "uniform mat4 uMvp;uniform vec3 uU,uV;attribute vec2 aPos;varying vec2 uv;"
+            + "void main(){gl_Position=uMvp*vec4(aPos,0.0,1.0);uv=vec2(dot(uU,vec3(aPos,1.0)),dot(uV,vec3(aPos,1.0)));}";
+    static final String MEMORY_FRAGMENT = BowlShaders.PRECISION
+            + "uniform sampler2D tex;uniform vec3 uFog;uniform float uShade;varying vec2 uv;"
+            + "void main(){vec4 c=texture2D(tex,uv);gl_FragColor=vec4(mix(uFog,c.rgb,c.a)*(1.0-uShade*0.6),1.0);}";
 
     static final String LENS_VERTEX =
             "attribute vec4 aLens;attribute float aUsable;varying vec2 uv,p;varying float usable;"
@@ -56,7 +66,7 @@ final class MosaicShaders {
      * silhouette. The model keeps one 16x16 palette cell per material, so the cell tells paint, glass and lamps apart.
      */
     static final String CAR_FRAGMENT = BowlShaders.PRECISION
-            + "uniform sampler2D uAtlas;uniform vec3 uEye,uGlow;uniform vec2 uFinish;varying vec2 uv;varying vec3 n,world;"
+            + "uniform sampler2D uAtlas;uniform vec3 uEye,uGlow;uniform vec2 uFinish;uniform float uAlpha;varying vec2 uv;varying vec3 n,world;"
             + "float cell(float c,float r){vec2 k=floor(uv*16.0);return step(abs(k.x-c)+abs(k.y-r),0.5);}"
             + "vec3 studio(vec3 r){float up=-r.z;vec3 c=mix(vec3(0.10,0.11,0.13),vec3(0.42,0.47,0.54),smoothstep(-0.15,0.75,up));"
             + "c+=vec3(0.95,0.97,1.0)*smoothstep(0.80,0.96,up)*smoothstep(0.62,0.20,abs(r.x));"
@@ -71,5 +81,5 @@ final class MosaicShaders {
             + "float coat=paint*(0.055+0.55*f)+glass*(0.10+0.75*f)+gloss*(0.045+0.45*f)+(1.0-max(max(paint,glass),max(gloss,tyre)))*(0.03+0.22*f);"
             + "c+=env*coat;c+=paint*uFinish.x*base*env*0.55;c+=glass*vec3(0.010,0.016,0.024);c+=tyre*vec3(0.012)*light;"
             + "c+=tail*vec3(0.95,0.02,0.02)*uGlow.x+head*vec3(0.95,0.97,1.0)*uGlow.y;"
-            + "c=c/(1.0+0.18*c);gl_FragColor=vec4(sqrt(clamp(c,0.0,1.0)),1.0);}";
+            + "c=c/(1.0+0.18*c);gl_FragColor=vec4(sqrt(clamp(c,0.0,1.0)),uAlpha);}";
 }

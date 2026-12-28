@@ -15,5 +15,7 @@ public interface Painter {
     void gradientDown(float x, float y, float w, float h, int top, int bottom);
     /** y is the visual middle of the text. */
     void text(String text, float x, float y, float size, boolean strong, int align, int argb);
+    /** A stored picture, cropped to fill the rectangle; false when it is not available (yet). */
+    boolean image(String name, float x, float y, float w, float h);
     float measure(String text, float size, boolean strong);
 }

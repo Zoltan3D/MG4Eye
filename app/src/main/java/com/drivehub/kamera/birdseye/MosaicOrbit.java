@@ -9,11 +9,13 @@ public final class MosaicOrbit {
         pitch = Math.max(14, Math.min(84, pitch + dy * 0.2f));
     }
     public synchronized void zoom(float factor) {
-        if (Float.isFinite(factor) && factor > 0) distance = Math.max(5600, Math.min(15000, distance / factor));
+        if (Float.isFinite(factor) && factor > 0) distance = Math.max(4300, Math.min(15000, distance / factor));
     }
     public synchronized void reset() { yaw = YAW; pitch = PITCH; distance = DISTANCE; }
     public synchronized void set(float yaw, float pitch, float distance) {
-        this.yaw = yaw % 360; this.pitch = Math.max(14, Math.min(84, pitch)); this.distance = Math.max(5600, Math.min(15000, distance));
+        this.yaw = yaw % 360; this.pitch = Math.max(14, Math.min(84, pitch)); this.distance = Math.max(4300, Math.min(15000, distance));
     }
+    /** 0 from the usual distance, 1 as close as it gets: the car then fades away. */
+    synchronized float close() { return Math.max(0, Math.min(1, (6400 - distance) / 1700)); }
     synchronized float[] values() { return new float[]{yaw, pitch, distance}; }
 }

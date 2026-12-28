@@ -18,6 +18,7 @@ public final class AwtPainter implements Painter {
     public void fillPolygon(float[] v,int a){c(a);g.fill(path(v,true));}
     public void gradientDown(float x,float y,float w,float h,int t,int b){g.setPaint(new GradientPaint(0,y,new Color(t,true),0,y+h,new Color(b,true)));g.fill(new Rectangle2D.Float(x,y,w,h));}
     private Font f(float s,boolean b){return (b?strong:plain).deriveFont(s);}
+    public boolean image(String name,float x,float y,float w,float h){return false;}
     public float measure(String t,float s,boolean b){return (float)f(s,b).getStringBounds(t,g.getFontRenderContext()).getWidth();}
     public void text(String t,float x,float y,float s,boolean b,int al,int a){c(a);g.setFont(f(s,b));float w=measure(t,s,b);g.drawString(t,al==LEFT?x:al==CENTER?x-w/2:x-w,y+s*.355f);}
 }

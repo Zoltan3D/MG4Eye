@@ -63,6 +63,9 @@ final class MosaicGround {
         }
     }
 
+    /** First ring at least this far from the body. */
+    int ring(double mm) { return Math.max(0, Math.min(RINGS - 1, (int) Math.ceil((RINGS - 1) * Math.pow(Math.max(0, mm - INNER_MM) / (OUTER_MM - INNER_MM), 1 / 1.8)))); }
+
     private void vertex(double x, double y, double z, double seen) {
         vertices[o] = (float) x; vertices[o + 1] = (float) y; vertices[o + 2] = (float) z;
         double[] own = Bowl.preference(car, x, y, car.front(), car.rear(), car.width / 2);

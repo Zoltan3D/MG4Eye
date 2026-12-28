@@ -3,7 +3,7 @@ import subprocess,re,sys
 out=sys.argv[1]
 j=subprocess.run(['javap','-constants','-cp','/usr/lib/android-sdk/platforms/android-23/android.jar','android.opengl.GLES20'],capture_output=True,text=True).stdout
 consts=re.findall(r'public static final int (\w+) = (-?\d+);',j)
-simple='''void ActiveTexture(int)|void AttachShader(int,int)|void BindBuffer(int,int)|void BindTexture(int,int)|void BlendFuncSeparate(int,int,int,int)|void Clear(int)|void ClearColor(float,float,float,float)|void CompileShader(int)|int CreateProgram()|int CreateShader(int)|void CullFace(int)|void DeleteProgram(int)|void DeleteShader(int)|void DepthFunc(int)|void DepthMask(boolean)|void Disable(int)|void DisableVertexAttribArray(int)|void DrawArrays(int,int,int)|void Enable(int)|void EnableVertexAttribArray(int)|void FrontFace(int)|int GetError()|void LinkProgram(int)|void Scissor(int,int,int,int)|void TexParameteri(int,int,int)|void Uniform1f(int,float)|void Uniform1i(int,int)|void Uniform2f(int,float,float)|void Uniform3f(int,float,float,float)|void Uniform4f(int,float,float,float,float)|void UseProgram(int)|void Viewport(int,int,int,int)'''.split('|')
+simple='''void ActiveTexture(int)|void AttachShader(int,int)|void BindBuffer(int,int)|void BindTexture(int,int)|void BlendFuncSeparate(int,int,int,int)|void Clear(int)|void ClearColor(float,float,float,float)|void CompileShader(int)|int CreateProgram()|int CreateShader(int)|void CullFace(int)|void DeleteProgram(int)|void DeleteShader(int)|void DepthFunc(int)|void DepthMask(boolean)|void Disable(int)|void DisableVertexAttribArray(int)|void DrawArrays(int,int,int)|void Enable(int)|void EnableVertexAttribArray(int)|void FrontFace(int)|int GetError()|void LinkProgram(int)|void Scissor(int,int,int,int)|void TexParameteri(int,int,int)|void Uniform1f(int,float)|void Uniform1i(int,int)|void Uniform2f(int,float,float)|void Uniform3f(int,float,float,float)|void Uniform4f(int,float,float,float,float)|void UseProgram(int)|void BindFramebuffer(int,int)|void FramebufferTexture2D(int,int,int,int,int)|void ColorMask(boolean,boolean,boolean,boolean)|int CheckFramebufferStatus(int)|void Viewport(int,int,int,int)'''.split('|')
 J=['package android.opengl;','import java.nio.*;','public class GLES20 {','static { System.loadLibrary("glshim"); }','public static native void simInit(int w,int h);','public static native void simRead(int w,int h,int[] argb);']
 J+=[f'public static final int {n}={v};' for n,v in consts]
 C=['''#include <jni.h>
@@ -31,7 +31,7 @@ F(jstring,glGetProgramInfoLog)(JNIEnv*e,jclass c,jint s){char b[8192]={0};glGetP
 OUT(glGetShaderiv,glGetShaderiv) OUT(glGetProgramiv,glGetProgramiv)
 F(void,glGetShaderPrecisionFormat)(JNIEnv*e,jclass c,jint s,jint t,jintArray r,jint o,jintArray p,jint q){GLint a[2],b;glGetShaderPrecisionFormat(s,t,a,&b);(*e)->SetIntArrayRegion(e,r,o,2,a);(*e)->SetIntArrayRegion(e,p,q,1,&b);}
 #define GEN(n) F(void,n)(JNIEnv*e,jclass c,jint k,jintArray r,jint o){GLuint v[16];n(k,v);(*e)->SetIntArrayRegion(e,r,o,k,(jint*)v);}
-GEN(glGenBuffers) GEN(glGenTextures)
+GEN(glGenBuffers) GEN(glGenTextures) GEN(glGenFramebuffers)
 #define DEL(n) F(void,n)(JNIEnv*e,jclass c,jint k,jintArray r,jint o){GLuint v[16];(*e)->GetIntArrayRegion(e,r,o,k,(jint*)v);n(k,v);}
 DEL(glDeleteBuffers) DEL(glDeleteTextures)
 #define LOC(n) F(jint,n)(JNIEnv*e,jclass c,jint p,jstring t){const char*z=(*e)->GetStringUTFChars(e,t,0);jint r=n(p,z);(*e)->ReleaseStringUTFChars(e,t,z);return r;}
@@ -58,6 +58,7 @@ public static native void glGetShaderiv(int a,int b,int[] r,int o);
 public static native void glGetProgramiv(int a,int b,int[] r,int o);
 public static native void glGetShaderPrecisionFormat(int s,int t,int[] r,int o,int[] p,int q);
 public static native void glGenBuffers(int n,int[] r,int o);
+public static native void glGenFramebuffers(int n,int[] r,int o);
 public static native void glGenTextures(int n,int[] r,int o);
 public static native void glDeleteBuffers(int n,int[] r,int o);
 public static native void glDeleteTextures(int n,int[] r,int o);

@@ -16,6 +16,10 @@ public final class AndroidPainter implements Painter {
     private final RectF rect = new RectF();
     private final Path path = new Path();
     private Canvas canvas;
+    /** Pictures come from files; whoever owns the screen loads them in the background. */
+    public interface Pictures { android.graphics.Bitmap get(String name); }
+    private Pictures pictures = name -> null;
+    public void setPictures(Pictures pictures) { this.pictures = pictures; }
 
     public AndroidPainter() {
         stroke.setStyle(Paint.Style.STROKE);
@@ -57,6 +61,17 @@ public final class AndroidPainter implements Painter {
         letters.setTypeface(bold ? strong : plain); letters.setTextSize(size); letters.setColor(argb);
         letters.setTextAlign(align == LEFT ? Paint.Align.LEFT : align == CENTER ? Paint.Align.CENTER : Paint.Align.RIGHT);
         canvas.drawText(text, x, y + size * 0.355f, letters);
+    }
+    private final android.graphics.Rect crop = new android.graphics.Rect();
+    @Override public boolean image(String name, float x, float y, float w, float h) {
+        android.graphics.Bitmap b = pictures.get(name);
+        if (b == null) return false;
+        float k = Math.max(w / b.getWidth(), h / b.getHeight());
+        int cw = Math.round(w / k), ch = Math.round(h / k), cx = (b.getWidth() - cw) / 2, cy = (b.getHeight() - ch) / 2;
+        crop.set(cx, cy, cx + cw, cy + ch); rect.set(x, y, x + w, y + h);
+        fill.setColor(0xFFFFFFFF); fill.setFilterBitmap(true);
+        canvas.drawBitmap(b, crop, rect, fill);
+        return true;
     }
     @Override public float measure(String text, float size, boolean bold) {
         letters.setTypeface(bold ? strong : plain); letters.setTextSize(size); return letters.measureText(text);
