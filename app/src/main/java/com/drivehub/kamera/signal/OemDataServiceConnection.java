@@ -25,7 +25,7 @@ final class OemDataServiceConnection implements AutoCloseable {
     private final Consumer<String> log;
     private ServiceConnection connection;
     private IBinder binder;
-    private boolean started, closed, nullBinder;
+    private boolean started, closed, nullBinder, said;
     private long confirmedAt = -1, lastProbeAt = -1;
     private int attempts;
 
@@ -88,13 +88,15 @@ final class OemDataServiceConnection implements AutoCloseable {
 
     private synchronized void confirm(ServiceConnection expected, IBinder endpoint, boolean empty) {
         if (closed || connection != expected) return;
-        binder = endpoint; nullBinder = empty; confirmedAt = clock.getAsLong(); attempts = 0;
-        log.accept(empty ? "OEM data service confirmed (null binder)" : "OEM data service confirmed (binder)");
+        boolean known = said && nullBinder == empty;
+        binder = endpoint; nullBinder = empty; confirmedAt = clock.getAsLong(); attempts = 0; said = true;
+        // Asked again every second: only the first answer is news.
+        if (!known) log.accept(empty ? "OEM data service confirmed (null binder)" : "OEM data service confirmed (binder)");
     }
 
     private synchronized void lost(ServiceConnection expected, String reason) {
         if (closed || connection != expected) return;
-        confirmedAt = -1; binder = null; nullBinder = true;
+        confirmedAt = -1; binder = null; nullBinder = true; said = false;
         log.accept("OEM data service " + reason);
     }
 

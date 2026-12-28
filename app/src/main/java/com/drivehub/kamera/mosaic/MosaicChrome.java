@@ -21,8 +21,8 @@ public final class MosaicChrome {
     private static final Action[] RAIL = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.ARRANGE, Action.SETTINGS},
             /** Arranging needs P, parking does not: they share the fourth place. */
             RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.PARK, Action.SETTINGS};
-    /** Reversing: nothing to think about, nothing to press by mistake. */
-    private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB},
+    /** Reversing: only what helps to park, in the same places as before. */
+    private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB, Action.PARK},
             RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, null, Action.PHONE}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS};
     private static final Action[] RAIL_EDIT = {Action.DONE, Action.RESET, Action.PANELS, Action.GLASS};
     private static Action[] rail(MosaicState m) {
@@ -37,7 +37,7 @@ public final class MosaicChrome {
 
     public void size(int width, int height) { this.width = width; this.height = height; s = height / 640f; }
 
-    private float rail() { return 96 * s; }
+    private float rail() { return 128 * s; }
     private float strip() { return 176 * s; }
 
     /** Camera cells in pixels; arranging leaves room below for the ready-made arrangements. */
@@ -54,8 +54,8 @@ public final class MosaicChrome {
     // ---- geometry shared by drawing and touch ----
     private float[] key(int i) {
         // Six fixed places: a key never moves under the finger when the situation changes.
-        float size = 80 * s, gap = (height - 6 * size) / 7;
-        return new float[]{8 * s, gap + i * (size + gap), size, size};
+        float h = 94 * s, gap = (height - 6 * h) / 7;
+        return new float[]{7 * s, gap + i * (h + gap), 114 * s, h};
     }
     private float[] template(int i) {
         int n = MosaicTemplate.values().length;
@@ -189,7 +189,7 @@ public final class MosaicChrome {
         for (int i = 0; i < rail.length; i++) {
             if (rail[i] == null) continue;
             float[] k = key(i);
-            float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2;
+            float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2 - 13 * s;
             boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.PARK && m.park != null || rail[i] == Action.PANELS && m.panels || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat || rail[i] == Action.PHONE && !m.phone.isEmpty();
             boolean off = rail[i] == Action.ARRANGE && !m.canEdit;
             p.fillRound(k[0], k[1], k[2], k[3], 22 * s, on ? ACCENT : KEY);
@@ -230,22 +230,45 @@ public final class MosaicChrome {
                     for (int j = -1; j <= 1; j++) { float y = cy + j * 13 * s, knob = cx + (j == 0 ? -8 : 8) * s; p.polyline(new float[]{cx - 20 * s, y, cx + 20 * s, y}, false, 4 * s, ink); p.circle(knob, y, 7 * s, on ? ACCENT : KEY); p.ring(knob, y, 5.5f * s, 4 * s, ink); } break;
                 default: record(p, m, cx, cy);
             }
+            String word = word(rail[i], m);
+            float size = 19 * s, wide = p.measure(word, size, true);
+            if (wide > k[2] - 8 * s) size *= (k[2] - 8 * s) / wide;
+            p.text(word, cx, k[1] + k[3] - 17 * s, size, true, Painter.CENTER, ink);
+        }
+    }
+
+    /** Every key says what a tap does. */
+    static String word(Action a, MosaicState m) {
+        boolean fr = m.french;
+        switch (a) {
+            case CLOSE: return fr ? "Fermer" : "Close";
+            case BACK: return fr ? "Retour" : "Back";
+            case VIDEOS: return fr ? "Vidéos" : "Videos";
+            case KERB: return fr ? "Trottoir" : "Kerb";
+            case PARK: return m.park != null ? fr ? "Arrêter" : "Stop" : fr ? "Se garer" : "Park";
+            case ARRANGE: return fr ? "Organiser" : "Arrange";
+            case SETTINGS: return fr ? "Réglages" : "Settings";
+            case DONE: return fr ? "Terminé" : "Done";
+            case RESET: return fr ? "Rétablir" : "Reset";
+            case PANELS: return fr ? "Murs proches" : "Close walls";
+            case GLASS: return fr ? "Transparence" : "See-through";
+            case FLAT: return fr ? "4 caméras" : "4 cameras";
+            case PHONE: return fr ? "Téléphone" : "Phone";
+            default:
+                switch (m.rec) {
+                    case RECORDING: return fr ? "Garder clip" : "Keep clip";
+                    case STARTING: return fr ? "Démarre" : "Starting";
+                    case PAUSED: return fr ? "En pause" : "Paused";
+                    case ERROR: return fr ? "Erreur" : "Error";
+                    default: return fr ? "Pas filmé" : "Not filming";
+                }
         }
     }
 
     private void record(Painter p, MosaicState m, float cx, float cy) {
         int color = m.rec == MosaicState.Rec.RECORDING ? RED : m.rec == MosaicState.Rec.OFF ? 0xFF5A6673 : AMBER;
-        p.ring(cx, cy - 10 * s, 15 * s, 3.5f * s, color);
-        if (m.rec == MosaicState.Rec.RECORDING) p.circle(cx, cy - 10 * s, 8.5f * s, color);
-        String text;
-        switch (m.rec) {
-            case RECORDING: text = m.french ? "FILME" : "REC"; break;
-            case STARTING: text = "..."; break;
-            case PAUSED: text = "PAUSE"; break;
-            case ERROR: text = m.french ? "ERREUR" : "ERROR"; break;
-            default: text = m.french ? "ARRÊT" : "OFF";
-        }
-        p.text(text, cx, cy + 23 * s, 16 * s, true, Painter.CENTER, m.rec == MosaicState.Rec.OFF ? MUTED : TEXT);
+        p.ring(cx, cy, 19 * s, 4 * s, color);
+        if (m.rec == MosaicState.Rec.RECORDING) p.circle(cx, cy, 11 * s, color);
     }
 
     private void line(Painter p, int argb, boolean closed, float... xy) {

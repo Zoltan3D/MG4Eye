@@ -76,14 +76,17 @@ public class MosaicControllerTest {
         assertTrue(c.zoom(c.state.layout.find(TileKind.REAR)));
     }
 
-    @Test public void reverseShowsOnlyThreeButtons() {
+    @Test public void reverseKeepsTheParkingHelpAndHidesTheRest() {
         MosaicController c = controller();
         MosaicChrome chrome = new MosaicChrome();
         chrome.size(1780, 640);
         c.vehicle(2, true, 0, false, false);
+        boolean parking = false;
         for (int y = 0; y < 640; y += 4) {
             MosaicChrome.Action a = chrome.hit(c.state, 40, y).action;
-            assertTrue(a.name(), a == MosaicChrome.Action.NONE || a == MosaicChrome.Action.CLOSE || a == MosaicChrome.Action.SAVE_EVENT || a == MosaicChrome.Action.KERB);
+            assertTrue(a.name(), a == MosaicChrome.Action.NONE || a == MosaicChrome.Action.CLOSE || a == MosaicChrome.Action.SAVE_EVENT || a == MosaicChrome.Action.KERB || a == MosaicChrome.Action.PARK);
+            parking |= a == MosaicChrome.Action.PARK;
         }
+        assertTrue(parking);
     }
 }

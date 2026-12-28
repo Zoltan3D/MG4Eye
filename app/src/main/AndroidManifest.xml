@@ -46,9 +46,9 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/drivehub_kamera"
+        android:icon="@mipmap/mg4eye_icon"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/drivehub_kamera"
+        android:roundIcon="@mipmap/mg4eye_icon"
         android:supportsRtl="true"
         android:theme="@style/Theme.DrivehubKamera">
         <uses-library android:name="android.car" android:required="false" />

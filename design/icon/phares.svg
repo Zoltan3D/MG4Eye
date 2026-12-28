@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF8A3D"/><stop offset="1" stop-color="#E2431E"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#b)"/><g transform="translate(256 256)">
+<path d="M-168 96 L-168 10 Q-166 -28 -132 -42 L-104 -112 Q-94 -136 -66 -138 L66 -138 Q94 -136 104 -112 L132 -42 Q166 -28 168 10 L168 96 Q168 112 152 112 L-152 112 Q-168 112 -168 96Z" fill="#10151D"/>
+<path d="M-104 -50 L-82 -104 Q-77 -114 -64 -115 L64 -115 Q77 -114 82 -104 L104 -50 Q0 -64 -104 -50Z" fill="#FFB98C"/>
+<path d="M-146 12 Q-100 -26 -34 4 Q-52 52 -96 52 Q-136 50 -146 12Z M146 12 Q100 -26 34 4 Q52 52 96 52 Q136 50 146 12Z" fill="#fff"/>
+<circle cx="-84" cy="18" r="22" fill="#10151D"/><circle cx="84" cy="18" r="22" fill="#10151D"/><circle cx="-76" cy="10" r="7" fill="#fff"/><circle cx="92" cy="10" r="7" fill="#fff"/>
+<rect x="-62" y="76" width="124" height="14" rx="7" fill="#3A4350"/><path d="M-150 112 h46 v22 q0 10 -10 10 h-26 q-10 0 -10 -10Z M150 112 h-46 v22 q0 10 10 10 h26 q10 0 10 -10Z" fill="#10151D"/></g></svg>
