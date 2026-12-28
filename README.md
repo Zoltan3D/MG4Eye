@@ -22,6 +22,20 @@ l'écran donne une consigne à la fois. L'app ne conduit jamais.
 
 Pas encore essayée dans une vraie voiture.
 
+## Surveillance et vidéos
+
+- **Avec MG4 Control** : ses commandes de surveillance démarrent et arrêtent l'enregistrement.
+- **Pendant ton absence** : au retour, les chocs d'abord, puis ceux qui sont restés ou ont collé la voiture, et les
+  simples passages en dernier. Un toucher sur la photo lance la vidéo au bon moment.
+- **Revoir en 3D** : les quatre caméras sont enregistrées entières, on peut tourner autour de la voiture.
+- **Dossier** : sauvegarder une séquence écrit aussi `dossier.html` (vitesse, rapport, clignotants, GPS, photos).
+- **Téléphone** : désactivé d'origine. Passe par le service public ntfy.sh ; qui connaît le nom du canal peut le lire.
+- **Caméra sale** : prévient après une minute de route environ.
+- **Voiture transparente** : montre le sol vu un instant plus tôt. Ce qui arrive ensuite sous la voiture n'apparaît pas.
+- **Mémoire** : apprend une manœuvre et la redonne en consignes, au même endroit.
+
+Rien de tout ça n'a encore tourné dans une vraie voiture. Filmer la voie publique est encadré par la loi.
+
 ## Essayer sans voiture
 
 `tools/simulator/build.sh` produit une page web : une petite ville, une MG4 au clavier et l'écran de l'app en direct. Le code Java de l'app y est traduit automatiquement, ce n'est pas une copie. `tools/mosaic_sim/run.sh` produit des captures fixes (à lancer en premier).

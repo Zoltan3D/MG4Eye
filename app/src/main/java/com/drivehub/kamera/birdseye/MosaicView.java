@@ -21,6 +21,8 @@ import com.drivehub.kamera.CameraProbe;
 import com.drivehub.kamera.camera.CameraHandoffController;
 import com.drivehub.kamera.camera.CameraIndex;
 import com.drivehub.kamera.dashcam.RecordingService;
+import com.drivehub.kamera.guard.AbsenceReport;
+import com.drivehub.kamera.guard.PhoneAlert;
 import com.drivehub.kamera.helper.vehiclesensors.VehicleSpeedReader;
 import com.drivehub.kamera.mosaic.AndroidPainter;
 import com.drivehub.kamera.mosaic.MosaicChrome;
@@ -30,6 +32,7 @@ import com.drivehub.kamera.mosaic.MosaicState;
 import com.drivehub.kamera.mosaic.MosaicTemplate;
 import com.drivehub.kamera.mosaic.ParkPanel;
 import com.drivehub.kamera.mosaic.TileKind;
+import com.drivehub.kamera.mosaic.VideosPanel;
 import com.drivehub.kamera.park.LineFinder;
 import com.drivehub.kamera.parking.PdcGeometry;
 import com.drivehub.kamera.parking.PdcReader;
@@ -77,6 +80,14 @@ public final class MosaicView extends FrameLayout {
     private int routedCamera = CameraIndex.FRONT.getVideoIndex(), lastContext;
     private String shownToast = "";
     private long parkMs, linesMs;
+    private java.util.List<VideoLibrary.Film> films = new java.util.ArrayList<>();
+    private VideoLibrary.Film absence;
+    private ReplaySource replay;
+    private final java.util.Map<String, android.graphics.Bitmap> pictures = new java.util.LinkedHashMap<String, android.graphics.Bitmap>(32, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, android.graphics.Bitmap> eldest) { return size() > 24; }
+    };
+    private final java.util.Set<String> asked = new java.util.HashSet<>();
+    private static final java.util.concurrent.ExecutorService FILES = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "VideoFiles"));
     private com.drivehub.kamera.park.ParkAssist.Phase parkPhase;
     private boolean parkStop;
     private android.media.ToneGenerator tone;
@@ -91,6 +102,7 @@ public final class MosaicView extends FrameLayout {
             @Override public void put(String key, String value) { prefs.edit().putString(key, value).apply(); }
         });
         state = controller.state;
+        state.zoneMs = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis());
         state.french = "fr".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
         renderer.setPdcGeometry(pdc);
         gl = new GLSurfaceView(context) {
@@ -103,6 +115,9 @@ public final class MosaicView extends FrameLayout {
         gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
         addView(gl, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         overlay = new Chrome(context);
+        overlay.painter.setPictures(this::picture);
+        renderer.setGlass(state.glass);
+        state.phone = PhoneAlert.channel(context);
         addView(overlay, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
     }
 
@@ -128,7 +143,8 @@ public final class MosaicView extends FrameLayout {
     }
     /** @return true if Back only closed a sheet or the arranging mode */
     public boolean back() {
-        if (state.park != null) controller.togglePark();
+        if (state.screen != MosaicState.Screen.CAMERAS) { controller.back(); if (state.screen != MosaicState.Screen.REPLAY) closeReplay(); }
+        else if (state.park != null) controller.togglePark();
         else if (state.choosing >= 0) state.choosing = -1;
         else if (state.editing) controller.leaveEditing();
         else if (state.zoomed >= 0) state.zoomed = -1;
@@ -148,6 +164,7 @@ public final class MosaicView extends FrameLayout {
         applyPreferences();
         gl.onResume();
         updateBlocked();
+        loadAbsence();
         followVehicle();
         plan();
         if (otherCameraApp()) state.toast = state.french ? "360 Cam est encore installée : les deux apps se disputent les caméras" : "360 Cam is still installed: both apps fight for the cameras";
@@ -160,6 +177,7 @@ public final class MosaicView extends FrameLayout {
     public void pauseDisplay() {
         if (!resumed) return;
         resumed = false;
+        closeReplay();
         main.removeCallbacks(tick);
         prefs.unregisterOnSharedPreferenceChangeListener(preferences);
         CameraHandoffController.demand("mosaic", false);
@@ -196,21 +214,30 @@ public final class MosaicView extends FrameLayout {
         if (controller.vehicle(known ? gear.gear : 0, reversing, kmh, routedCamera == CameraIndex.LEFT.getVideoIndex(),
                 routedCamera == CameraIndex.RIGHT.getVideoIndex())) plan();
         SteeringGuidance.Frame frame = guidance.update(steering, gear, resumed && !blocked && !failed, now);
-        park(reversing, kmh, frame, now);
+        // Below about 0.3 km/h the car says nothing: the cameras watch the ground instead.
+        boolean still = kmh == 0, player = state.screen == MosaicState.Screen.REPLAY;
+        renderer.setStill(still, gear.gear != 1 && !player);
+        double exact = !Float.isFinite(kmh) ? Double.NaN : still ? renderer.crawlKmh() : reversing ? -kmh : kmh;
+        if (replay != null && !player) closeReplay();
+        park(exact, frame, now);
+        controller.dirty(renderer.dirtyCamera());
         renderer.steering.setSolution(frame.wheels, frame.guidanceAvailable, frame.direction);
         renderer.setGuides(GuidelinePolicy.visible(prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_GUIDES, true),
                 UiPrefs.isParkingGuideSpeedLimitEnabled(prefs), UiPrefs.getParkingGuideSpeedKmh(prefs), SignalService.vehicleMotion(), now),
                 UiPrefs.getParkingGuideWidthMm(prefs));
-        renderer.setSpeedKmh(Float.isFinite(kmh) ? reversing ? -kmh : kmh : 0);
+        renderer.setSpeedKmh(player || !Float.isFinite(kmh) ? 0 : reversing ? -kmh : kmh);
+        if (player) { renderer.setGuides(false, UiPrefs.getParkingGuideWidthMm(prefs)); pdc.set(PdcSnapshot.EMPTY); }
         if (!PdcReader.pdcWindow()) setPdcSnapshot(PdcSnapshot.EMPTY);
     }
 
     /** Feeds the parking help: how far the car rolled since last time and with which wheel angle. */
-    private void park(boolean reversing, float kmh, SteeringGuidance.Frame frame, long now) {
+    private void park(double kmh, SteeringGuidance.Frame frame, long now) {
         double seconds = parkMs == 0 ? 0 : (now - parkMs) / 1000.0;
         parkMs = now;
         if (state.park == null) { parkPhase = null; return; }
-        controller.drive(reversing ? -kmh : kmh, frame.steeringAvailable ? frame.wheels.curvaturePerMm : Double.NaN, seconds);
+        com.drivehub.kamera.park.GroundPatch here = controller.takeHere();
+        if (here != null) FILES.execute(() -> { double[] place = controller.way().locate(here); main.post(() -> controller.way().begin(place)); });
+        controller.drive(kmh, frame.steeringAvailable ? frame.wheels.curvaturePerMm : Double.NaN, seconds);
         LineFinder.Result found = renderer.takeLines();
         if (found != null) controller.lines(found);
         if (now - linesMs > 200) { LineFinder.Request wanted = controller.wantLines(); if (wanted != null) { renderer.findLines(wanted); linesMs = now; } }
@@ -237,7 +264,8 @@ public final class MosaicView extends FrameLayout {
             boolean live = SystemClock.elapsedRealtime() - renderer.lastDrawElapsedMs <= 500 && source.ready;
             CameraHandoffController.ready("mosaic", live && !blocked && !failed && renderer.freshMask != 0, handoff);
             state.cameras = live ? renderer.displayMask : 0;
-            state.message = message();
+            if (replay != null) { state.replayAt = replay.position(); state.playing = replay.playing(); }
+            state.message = replay == null ? message() : replay.error == null ? "" : state.french ? "Cette vidéo ne peut pas être lue ici" : "This video cannot be played here";
             if (!state.toast.equals(shownToast)) { shownToast = state.toast; toastUntil = SystemClock.elapsedRealtime() + TOAST_MS; }
             if (!shownToast.isEmpty() && SystemClock.elapsedRealtime() > toastUntil) state.toast = shownToast = "";
             overlay.invalidate();
@@ -261,6 +289,89 @@ public final class MosaicView extends FrameLayout {
         renderer.setPlan(new MosaicRenderer.Plan(kinds, cells, state.reversing, chrome.topSpanMm(state), chrome.topShiftMm()));
         gl.requestRender();
         overlay.invalidate();
+    }
+
+    // ---- videos ----
+    private void loadAbsence() {
+        FILES.execute(() -> {
+            AbsenceReport report = ParkedGuard.load(getContext());
+            VideoLibrary.Film film = report == null ? null : VideoLibrary.absence(ParkedGuard.folder(getContext()), report.from, report.to);
+            main.post(() -> {
+                absence = film;
+                state.absence = report;
+                if (report == null || !prefs.getBoolean(ParkedGuard.KEY_NEW, false) || RecordingService.isSurveillanceActive(getContext())) return;
+                prefs.edit().putBoolean(ParkedGuard.KEY_NEW, false).apply();
+                // Never in the way of a manoeuvre.
+                if (state.reversing) { state.unseen = report.notable(); return; }
+                controller.returned(report);
+                plan();
+            });
+        });
+    }
+    private void openVideos(int tab) {
+        controller.openVideos(tab);
+        FILES.execute(() -> {
+            java.util.List<VideoLibrary.Film> found = VideoLibrary.scan(getContext());
+            VideosPanel.Clip[] cards = new VideosPanel.Clip[found.size()];
+            for (int i = 0; i < cards.length; i++) cards[i] = VideoLibrary.card(found.get(i));
+            main.post(() -> { films = found; state.clips = cards; overlay.invalidate(); });
+        });
+    }
+    private void openCard(int index) {
+        if (state.tab == 1) {
+            if (index < films.size()) watch(films.get(index), 0, VideosPanel.time(state, films.get(index).at), new long[0]);
+            return;
+        }
+        AbsenceReport.Event e = state.absence.ranked()[index];
+        if (absence == null) { state.toast = state.french ? "La vidéo n’est plus sur la clé, il reste la photo" : "The video is gone, only the picture is left"; return; }
+        renderer.orbit.look(e.side);
+        java.util.List<Long> knocks = new java.util.ArrayList<>();
+        for (AbsenceReport.Event k : state.absence.ranked()) if (k.shock) knocks.add(k.at);
+        long[] marks = new long[knocks.size()];
+        for (int i = 0; i < marks.length; i++) marks[i] = knocks.get(i);
+        watch(absence, e.at - 4000, VideosPanel.time(state, e.at) + " · " + AbsenceReport.side(e.side, state.french), marks);
+    }
+    /** @param from wall clock, 0 for the beginning */
+    private void watch(VideoLibrary.Film film, long from, String title, long[] marks) {
+        closeReplay();
+        FILES.execute(() -> {
+            double[] seconds = new double[film.files.length];
+            double start = 0, sum = 0;
+            float[] at = new float[marks.length];
+            for (int i = 0; i < seconds.length; i++) {
+                seconds[i] = VideoLibrary.seconds(film.files[i]);
+                long begin = VideoLibrary.start(film.files[i]);
+                if (from >= begin) start = sum + Math.min(seconds[i], (from - begin) / 1000.0);
+                for (int k = 0; k < marks.length; k++) if (marks[k] >= begin) at[k] = (float) (sum + Math.min(seconds[i], (marks[k] - begin) / 1000.0));
+                sum += seconds[i];
+            }
+            double first = start, length = sum;
+            main.post(() -> {
+                if (!resumed || state.screen != MosaicState.Screen.VIDEOS) return;
+                if (length < 0.5) { state.toast = state.french ? "Vidéo illisible" : "Unreadable video"; return; }
+                replay = new ReplaySource(film.files, seconds, first);
+                source.replay = replay;
+                controller.play(title, first, length, at);
+                renderer.invalidateFrames();
+                gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+                plan();
+            });
+        });
+    }
+    private void closeReplay() {
+        if (replay == null) return;
+        source.replay = null;
+        replay.close(); replay = null;
+        renderer.invalidateFrames();
+        plan();
+    }
+    private android.graphics.Bitmap picture(String name) {
+        android.graphics.Bitmap b = pictures.get(name);
+        if (b == null && asked.add(name)) FILES.execute(() -> {
+            android.graphics.Bitmap loaded = VideoLibrary.picture(name, ParkedGuard.folder(getContext()));
+            main.post(() -> { asked.remove(name); if (loaded != null) { pictures.put(name, loaded); overlay.invalidate(); } else asked.add(name); });
+        });
+        return b;
     }
 
     // ---- cameras ----
@@ -315,16 +426,18 @@ public final class MosaicView extends FrameLayout {
     private static final class Source implements MosaicRenderer.Frames {
         final int owner;
         volatile boolean active, ready;
+        /** While set, a recording takes the place of the live pictures. */
+        volatile ReplaySource replay;
         Source(int owner) { this.owner = owner; }
-        @Override public long copy(int camera, ByteBuffer output, long afterUs) { return allowed() ? BirdseyeNative.copy(owner, camera, output, afterUs) : 0; }
-        @Override public long clockUs() { return BirdseyeNative.clockUs(); }
-        @Override public boolean allowed() { return active && ready && !CameraProbe.isOemCameraAccessBlocked(); }
+        @Override public long copy(int camera, ByteBuffer output, long afterUs) { ReplaySource r = replay; return r != null ? r.copy(camera, output, afterUs) : allowed() ? BirdseyeNative.copy(owner, camera, output, afterUs) : 0; }
+        @Override public long clockUs() { ReplaySource r = replay; return r != null ? r.clockUs() : BirdseyeNative.clockUs(); }
+        @Override public boolean allowed() { return replay != null || active && ready && !CameraProbe.isOemCameraAccessBlocked(); }
     }
 
     // ---- touch and drawing ----
     @SuppressLint("ClickableViewAccessibility")
     private final class Chrome extends View {
-        private final AndroidPainter painter = new AndroidPainter();
+        final AndroidPainter painter = new AndroidPainter();
         private final GestureDetector gestures;
         private final ScaleGestureDetector pinch;
         private int pressed = -1;
@@ -390,9 +503,21 @@ public final class MosaicView extends FrameLayout {
             case SETTINGS: host.settings(); return;
             case SAVE_EVENT:
                 if (state.rec == MosaicState.Rec.OFF) state.toast = state.french ? "Dashcam arrêtée : active-la dans les réglages" : "Dashcam is off: turn it on in settings";
-                else { RecordingService.triggerEventSaveOrFutureOnly(getContext()); state.toast = state.french ? "Séquence sauvegardée" : "Saving this clip"; }
+                else { RecordingService.triggerEventSaveOrFutureOnly(getContext()); state.toast = state.french ? "Séquence et dossier sauvegardés" : "Saving this clip"; }
                 break;
             case KERB: controller.toggleKerb(); break;
+            case VIDEOS: openVideos(state.absence != null && state.absence.size() > 0 ? 0 : 1); break;
+            case BACK: controller.back(); if (state.screen != MosaicState.Screen.REPLAY) closeReplay(); break;
+            case TAB: openVideos(hit.index); break;
+            case PAGE: controller.page(hit.index); break;
+            case CARD: openCard(hit.index); break;
+            case PLAY: if (replay != null) replay.play(!replay.playing()); break;
+            case SKIP: if (replay != null) replay.seek(replay.position() + hit.index); break;
+            case SEEK: if (replay != null) replay.seek(replay.length() * hit.index / 1000); break;
+            case FLAT: state.replayFlat = !state.replayFlat; break;
+            case GLASS: controller.glass(); renderer.setGlass(state.glass); break;
+            case PHONE: state.phone = PhoneAlert.toggle(getContext()); state.toast = state.phone.isEmpty() ? state.french ? "Alertes téléphone coupées" : "Phone alerts off" : ""; break;
+            case PARK_AGAIN: controller.wayAgain(); break;
             case PARK: controller.togglePark(); break;
             case PARK_KIND: controller.parkKind(); break;
             case PARK_SIDE: controller.parkSide(); break;

@@ -234,7 +234,7 @@ public final class MosaicController {
 
     /** Double tap: enlarge a view and back. In reverse only the rear camera may fill the screen. */
     public boolean zoom(int cell) {
-        if (state.editing || state.park != null) return false;
+        if (state.editing || state.park != null || state.screen != MosaicState.Screen.CAMERAS) return false;
         if (state.zoomed >= 0) { state.zoomed = -1; return true; }
         if (state.layout.size() == 1 || state.reversing && state.layout.tile(cell) != TileKind.REAR) return false;
         state.zoomed = cell;

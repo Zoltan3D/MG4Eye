@@ -123,6 +123,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     private double nowKmh, nowSeconds;
     private final com.drivehub.kamera.guard.LensCheck lensCheck = new com.drivehub.kamera.guard.LensCheck();
     private long lensMs;
+    private volatile int lensPaceMs = 500;
     private int lensDue;
     private volatile int dirtyCamera = -1;
 
@@ -166,6 +167,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     public void setStill(boolean reportedStill, boolean inGear) { still = reportedStill; watchGround = reportedStill && inGear; if (!watchGround) crawlKmh = 0; }
     /** Speed seen by the cameras while the car reports none; negative backwards. */
     public double crawlKmh() { return crawlKmh; }
+    /** Shorter only for trying it out: normally a dirty lens is judged over a minute of driving. */
+    void setLensPace(int ms) { lensPaceMs = ms; }
     /** Camera with something on its lens, or -1. */
     public int dirtyCamera() { return dirtyCamera; }
     public void invalidateFrames() { resetGeneration++; freshMask = 0; displayMask = 0; }
@@ -264,7 +267,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     private void uploadCameras(Surroundings around) {
         long nowMs = SystemClock.elapsedRealtime();
         // Twice a second while driving: a parked car always sees the same wall.
-        if (Math.abs(speedKmh) > 3 && nowMs - lensMs > 500) { lensMs = nowMs; lensDue = 15; }
+        if (Math.abs(speedKmh) > 3 && nowMs - lensMs > lensPaceMs) { lensMs = nowMs; lensDue = 15; }
         for (int i = 0; i < 4; i++) {
             upload.position(0);
             long captured = frames.copy(i, upload, capturedUs[i]);

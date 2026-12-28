@@ -11,6 +11,8 @@ import java.util.Locale;
 public final class SteeringReader {
     public static final int PROPERTY=0x21601563;
     public static final long POLL_MS=50;
+    /** Newest value while a reader runs; otherwise unavailable. */
+    public static SteeringSnapshot latest() { SteeringSnapshot s=latest; return s.fresh(SystemClock.elapsedRealtime())?s:SteeringSnapshot.EMPTY; }
     public interface Listener { void sample(SteeringSnapshot snapshot); }
     interface Source { SteeringSnapshot read(); void close(); }
     private static volatile SteeringSnapshot latest=SteeringSnapshot.EMPTY;

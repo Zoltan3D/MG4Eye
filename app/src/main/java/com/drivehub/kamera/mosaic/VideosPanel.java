@@ -65,17 +65,24 @@ public final class VideosPanel {
             float[] r = card(m, i, width, height, rail, s);
             if (events != null) event(p, m, events[k], r, s); else clip(p, m, m.clips[k], r, s);
         }
+        if (!m.phone.isEmpty() && n - m.page * PER_PAGE <= 4) {
+            p.text(fr ? "Alertes sur ton téléphone : installe l’app gratuite ntfy et abonne-toi à" : "Alerts on your phone: install the free ntfy app and subscribe to", rail + 16 * s, height - 66 * s, 22 * s, false, Painter.LEFT, MosaicChrome.MUTED);
+            p.text(m.phone, rail + 16 * s, height - 32 * s, 28 * s, true, Painter.LEFT, MosaicChrome.ACCENT);
+        }
         if (n == 0) p.text(m.tab == 0 ? fr ? "Rien à regarder" : "Nothing to see" : fr ? "Aucune vidéo pour l’instant" : "No videos yet", rail + (width - rail) / 2, height / 2f, 28 * s, true, Painter.CENTER, MosaicChrome.MUTED);
     }
 
     static String summary(MosaicState m, AbsenceReport a, boolean fr) {
         int k = a.count(AbsenceReport.SHOCK), c = a.count(AbsenceReport.CLOSE), q = a.count(AbsenceReport.PASSED);
         String when = time(m, a.from) + (fr ? " à " : " to ") + time(m, a.to) + "  ·  ";
-        if (k + c == 0) return when + (fr ? "rien à signaler, " + plural(q, "passage") : "nothing special, " + q + " passing by");
-        return when + (k > 0 ? plural(k, fr ? "choc" : "knock") + ", " : "") + (c > 0 ? c + (fr ? " à regarder, " : " to check, ") : "") + (fr ? plural(q, "passage") : q + " passing by");
+        if (k + c == 0) return when + ((fr ? "rien à signaler" : "nothing special") + (q == 0 ? "" : ", " + (fr ? plural(q, "passage") : q + " passing by")));
+String out = k > 0 ? plural(k, fr ? "choc" : "knock") : "";
+        if (c > 0) out += (out.isEmpty() ? "" : ", ") + c + (fr ? " à regarder" : " to check");
+        if (q > 0) out += ", " + (fr ? plural(q, "passage") : q + " passing by");
+        return when + out;
     }
     private static String plural(int n, String word) { return n + " " + word + (n > 1 ? "s" : ""); }
-    static String time(MosaicState m, long wall) {
+    public static String time(MosaicState m, long wall) {
         long minutes = (wall + m.zoneMs) / 60000 % 1440;
         long h = minutes / 60, q = minutes % 60;
         return h + (m.french ? " h " : ":") + (q < 10 ? "0" : "") + q;

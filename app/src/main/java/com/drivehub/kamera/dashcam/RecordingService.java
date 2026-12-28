@@ -410,6 +410,7 @@ public class RecordingService extends Service {
         if (!SurveillanceStore.save(this, session, true)) throw new IOException("session_persist_failed");
         modeTransition = false;
         prefs().edit().putString("surveillanceActualPath", directory.getAbsolutePath()).apply();
+        com.drivehub.kamera.birdseye.ParkedGuard.start(this, directory);
         stopRequested = segmentStopRequested = watchdogFailed = false;
         // Recover the last interrupted container without making partial files recycle candidates.
         File[] partials = directory.listFiles((dir, name) -> name.endsWith(".mp4.part")
@@ -480,6 +481,7 @@ public class RecordingService extends Service {
     }
 
     private boolean finishSurveillance(SurveillanceSession session) {
+        com.drivehub.kamera.birdseye.ParkedGuard.stop();
         modeTransition = true;
         boolean drained = finishEventBoundary();
         if (session.stopReason() == null) session.stop(drained ? "completed" : eventBoundaryError, !drained, false);
@@ -551,6 +553,7 @@ public class RecordingService extends Service {
     private final Runnable superviseTick = new Runnable() {
         @Override public void run() {
             if (!sServiceRunning) return;
+            com.drivehub.kamera.log.DriveLogger.sample(RecordingService.this);
             if (supervising.compareAndSet(false, true)) supervisor.execute(() -> {
                 try { supervise(); }
                 catch (Throwable e) { DevRuntimeLog.add(TAG, "supervisor: " + e); }
@@ -1330,6 +1333,7 @@ public class RecordingService extends Service {
             notifyEventStorageFailure();
             return false;
         }
+        com.drivehub.kamera.log.DriveLogger.save(this, eventDir);
         List<EventCopyJob> copyJobs;
         synchronized (eventLock) {
             long currentSegmentOrdinal = completedSegmentCount + 1L;

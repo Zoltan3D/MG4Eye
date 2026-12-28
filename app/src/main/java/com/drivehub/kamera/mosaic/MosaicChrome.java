@@ -9,7 +9,7 @@ import com.drivehub.kamera.park.ParkSpot;
  */
 public final class MosaicChrome {
     public enum Action { NONE, CLOSE, ARRANGE, DONE, RESET, KERB, SAVE_EVENT, SETTINGS, PANELS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO, PARK_AGAIN,
-            VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS }
+            VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS, PHONE }
     public static final class Hit {
         public final Action action;
         public final int index;
@@ -23,7 +23,7 @@ public final class MosaicChrome {
             RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.PARK, Action.SETTINGS};
     /** Reversing: nothing to think about, nothing to press by mistake. */
     private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB},
-            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS};
+            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, null, Action.PHONE}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS};
     private static final Action[] RAIL_EDIT = {Action.DONE, Action.RESET, Action.PANELS, Action.GLASS};
     private static Action[] rail(MosaicState m) {
         if (m.screen != MosaicState.Screen.CAMERAS) return m.screen == MosaicState.Screen.VIDEOS ? RAIL_VIDEOS : RAIL_REPLAY;
@@ -190,7 +190,7 @@ public final class MosaicChrome {
             if (rail[i] == null) continue;
             float[] k = key(i);
             float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2;
-            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.PARK && m.park != null || rail[i] == Action.PANELS && m.panels || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat;
+            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.PARK && m.park != null || rail[i] == Action.PANELS && m.panels || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat || rail[i] == Action.PHONE && !m.phone.isEmpty();
             boolean off = rail[i] == Action.ARRANGE && !m.canEdit;
             p.fillRound(k[0], k[1], k[2], k[3], 22 * s, on ? ACCENT : KEY);
             int ink = on ? 0xFF0A1420 : off ? 0xFF5A6673 : TEXT;
@@ -210,6 +210,9 @@ public final class MosaicChrome {
                     p.strokeRound(cx - 25 * s, cy - 19 * s, 50 * s, 38 * s, 9 * s, 4 * s, ink);
                     p.fillPolygon(new float[]{cx - 6 * s, cy - 10 * s, cx + 11 * s, cy, cx - 6 * s, cy + 10 * s}, ink);
                     if (m.unseen) { p.circle(cx + 27 * s, cy - 25 * s, 12 * s, KEY); p.circle(cx + 27 * s, cy - 25 * s, 9 * s, RED); } break;
+                case PHONE:
+                    p.strokeRound(cx - 13 * s, cy - 23 * s, 26 * s, 46 * s, 7 * s, 4 * s, ink);
+                    p.polyline(new float[]{cx - 4 * s, cy + 15 * s, cx + 4 * s, cy + 15 * s}, false, 3 * s, ink); break;
                 case FLAT: // four pictures
                     for (int j = 0; j < 4; j++) p.fillRound(cx - 23 * s + (j % 2) * 25 * s, cy - 18 * s + (j / 2) * 20 * s, 21 * s, 16 * s, 4 * s, ink); break;
                 case GLASS: // see-through car

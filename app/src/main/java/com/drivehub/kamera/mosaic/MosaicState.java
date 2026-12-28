@@ -49,6 +49,8 @@ public final class MosaicState {
     public String replayTitle = "";
     /** The other app asked for surveillance and it is running. */
     public boolean watching;
+    /** Channel of the phone alerts, empty when switched off. */
+    public String phone = "";
     /** Something notable happened and nobody has looked yet. */
     public boolean unseen;
     /** How see-through the car is: 0 solid to 2 nearly gone. */
