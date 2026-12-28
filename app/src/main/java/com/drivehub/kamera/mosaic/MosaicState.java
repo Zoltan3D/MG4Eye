@@ -25,6 +25,10 @@ public final class MosaicState {
     public int cameras = 15;
     /** Parking help while it is on screen, otherwise null. */
     public ParkAssist park;
+    /** Learned manoeuvre on screen instead of the space, or null. */
+    public com.drivehub.kamera.park.Maneuver way;
+    /** Which of the three kept manoeuvres. */
+    public int waySlot;
     /** Part of the space under the finger. */
     public ParkPanel.Grip grip = ParkPanel.Grip.NONE;
     /** The space was laid onto painted lines. */

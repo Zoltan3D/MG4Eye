@@ -18,6 +18,8 @@ public final class LineFinder {
         /** Following a space already found: search close by only. */
         final boolean follow;
         public Request(ParkSpot guess, boolean follow) { this.guess = guess; this.follow = follow; }
+        /** Only a picture of the ground, for the learned manoeuvres. */
+        public static Request ground() { return new Request(null, false); }
         public ParkSpot guess() { return guess; }
         public boolean follow() { return follow; }
     }
@@ -28,6 +30,8 @@ public final class LineFinder {
         public final ParkSpot spot;
         /** Which lines were seen: along the space, and across its ends. */
         public final boolean sides, ends;
+        /** Set for {@link Request#ground()} only. */
+        public GroundPatch ground;
         Result(Request request, ParkSpot spot, boolean sides, boolean ends) { this.request = request; this.spot = spot; this.sides = sides; this.ends = ends; }
     }
 
@@ -74,7 +78,9 @@ public final class LineFinder {
     /** @return null while pictures are still missing, or without a request */
     public Result finish() {
         if (request == null || missing != 0) return null;
-        Result found = request.guess.parallel ? kerb(request) : bay(request);
+        Result found;
+        if (request.guess == null) { found = new Result(request, null, false, false); found.ground = GroundPatch.take(this::at); }
+        else found = request.guess.parallel ? kerb(request) : bay(request);
         request = null;
         return found;
     }

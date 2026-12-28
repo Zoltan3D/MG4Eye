@@ -2,6 +2,7 @@ package com.drivehub.kamera.mosaic;
 
 import com.drivehub.kamera.park.ParkAssist;
 import com.drivehub.kamera.park.ParkAssist.Phase;
+import com.drivehub.kamera.park.Maneuver;
 import com.drivehub.kamera.park.ParkSpot;
 import com.drivehub.kamera.steering.VehicleGeometry;
 
@@ -62,7 +63,18 @@ public final class ParkPanel {
         }
     }
 
-    MosaicChrome.Action hit(ParkAssist a, int width, int height, float rail, float s, float x, float y) {
+    private static float[] again(int width, int height, float rail, float s) { float[] p = panel(width, height, rail, s); return new float[]{p[0] + p[2] - 180 * s, p[1] + 18 * s, 156 * s, 62 * s}; }
+
+    MosaicChrome.Action hit(MosaicState m, int width, int height, float rail, float s, float x, float y) {
+        ParkAssist a = m.park;
+        if (m.way != null) {
+            Maneuver.Phase w = m.way.phase();
+            boolean choose = w == Maneuver.Phase.EMPTY || w == Maneuver.Phase.SAVED || w == Maneuver.Phase.FAR;
+            if (choose && in(button(0, width, height, rail, s), x, y)) return MosaicChrome.Action.PARK_KIND;
+            if (choose && in(button(1, width, height, rail, s), x, y)) return MosaicChrome.Action.PARK_SIDE;
+            if (w == Maneuver.Phase.SAVED && in(again(width, height, rail, s), x, y)) return MosaicChrome.Action.PARK_AGAIN;
+            return w != Maneuver.Phase.LOOKING && w != Maneuver.Phase.FOLLOW && in(button(2, width, height, rail, s), x, y) ? MosaicChrome.Action.PARK_GO : MosaicChrome.Action.NONE;
+        }
         if (a.phase() == Phase.PLACE) {
             if (in(button(0, width, height, rail, s), x, y)) return MosaicChrome.Action.PARK_KIND;
             if (in(button(1, width, height, rail, s), x, y)) return MosaicChrome.Action.PARK_SIDE;
@@ -72,6 +84,7 @@ public final class ParkPanel {
 
     // ---- drawing ----
     void draw(Painter p, MosaicState m, int[] top, int width, int height, float rail, float s) {
+        if (m.way != null) { way(p, m, top, width, height, rail, s); return; }
         ParkAssist a = m.park;
         boolean fr = m.french, placing = a.phase() == Phase.PLACE, good = a.problem() == ParkAssist.Problem.NONE;
         int color = !placing || good ? MosaicChrome.GREEN : MosaicChrome.AMBER;
@@ -96,21 +109,70 @@ public final class ParkPanel {
             key(p, button(2, width, height, rail, s), fr ? "Recommencer" : "Start again", false, true, s);
             return;
         }
+        guide(p, m.french, instruction(a, m.rearCm, fr), a.distance(), a.progress(), a.wheel(), a.wantedWheel(), a.wheelReady(), r, s);
+    }
+
+    /** One instruction, the distance left and the steering wheel. */
+    private static void guide(Painter p, boolean fr, String[] say, double distance, double progress, double now, double want, boolean ready, float[] r, float s) {
+        float x = r[0] + 28 * s, y = r[1];
         float ring = 92 * s, cx = r[0] + r[2] - ring - 34 * s, cy = y + r[3] / 2;
-        String[] say = instruction(a, m.rearCm, fr);
         boolean stop = say[2] != null;
         if (stop) p.fillRound(r[0], r[1], 12 * s, r[3], 6 * s, MosaicChrome.RED);
         float size = 50 * s, room = cx - ring - 30 * s - x, wide = p.measure(say[0], size, true);
         if (wide > room) size *= room / wide;
         p.text(say[0], x, y + 58 * s, size, true, Painter.LEFT, stop ? MosaicChrome.RED : MosaicChrome.TEXT);
-        p.text(say[1], x, y + 122 * s, 27 * s, false, Painter.LEFT, a.wheelReady() || a.distance() == 0 ? 0xFFC2CCD6 : MosaicChrome.AMBER);
-        if (a.distance() != 0) {
-            p.text(metres(a.distance(), fr), x, y + r[3] - 88 * s, 54 * s, true, Painter.LEFT, MosaicChrome.GREEN);
+        p.text(say[1], x, y + 122 * s, 27 * s, false, Painter.LEFT, ready || distance == 0 ? 0xFFC2CCD6 : MosaicChrome.AMBER);
+        if (distance != 0) {
+            p.text(metres(distance, fr), x, y + r[3] - 88 * s, 54 * s, true, Painter.LEFT, MosaicChrome.GREEN);
             p.fillRound(x, y + r[3] - 38 * s, room, 14 * s, 7 * s, MosaicChrome.KEY);
-            if (a.progress() > 0.02) p.fillRound(x, y + r[3] - 38 * s, room * (float) a.progress(), 14 * s, 7 * s, MosaicChrome.GREEN);
+            if (progress > 0.02) p.fillRound(x, y + r[3] - 38 * s, room * (float) progress, 14 * s, 7 * s, MosaicChrome.GREEN);
         } else p.text(fr ? "À l’arrêt, frein appuyé" : "Standing still, brake pressed", x, y + r[3] - 52 * s, 27 * s, true, Painter.LEFT, MosaicChrome.ACCENT);
-        wheel(p, a, cx, cy, ring, s);
+        wheel(p, now, want, ready, cx, cy, ring, s);
     }
+
+    private void way(Painter p, MosaicState m, int[] top, int width, int height, float rail, float s) {
+        Maneuver w = m.way;
+        Maneuver.Phase phase = w.phase();
+        boolean fr = m.french, follow = phase == Maneuver.Phase.FOLLOW;
+        if (phase == Maneuver.Phase.LEARNING || follow) {
+            double[] way = w.way();
+            float[] on = screen(top, way);
+            for (int i = 2; i < on.length; i += 2) if (within(top, on, i - 2) && within(top, on, i)) p.polyline(new float[]{on[i - 2], on[i - 1], on[i], on[i + 1]}, false, 6 * s, MosaicChrome.ACCENT);
+            float[] goal = follow ? clip(top, screen(top, w.goal())) : null;
+            if (goal != null) { p.fillPolygon(goal, 0x3053D68A); p.polyline(goal, true, 4 * s, MosaicChrome.GREEN); }
+        }
+        float[] r = panel(width, height, rail, s);
+        p.fillRound(r[0], r[1], r[2], r[3], 20 * s, 0xFF12161C);
+        if (follow) {
+            double left = w.distance(), want = w.wantedWheel();
+            String gear = left < 0 ? fr ? "Passe en marche arrière" : "Select reverse" : fr ? "Passe en D" : "Select D";
+            String turn = w.wheelReady() ? fr ? "Garde le volant comme ça" : "Keep the wheel like this" : want > w.wheel() ? fr ? "Tourne à droite jusqu’au repère" : "Turn right to the mark" : fr ? "Tourne à gauche jusqu’au repère" : "Turn left to the mark";
+            String[] say = w.brake() ? new String[]{"Stop", fr ? "Fin de cette partie" : "End of this part", ""} : w.switching() ? new String[]{gear, turn, null}
+                    : new String[]{left < 0 ? fr ? "Recule doucement" : "Reverse slowly" : fr ? "Avance doucement" : "Forward slowly", turn, null};
+            guide(p, fr, say, left, w.progress(), w.wheel(), want, w.wheelReady(), r, s);
+            return;
+        }
+        String place = (fr ? "Place " : "Place ") + (m.waySlot + 1), title, text, go;
+        int color = MosaicChrome.TEXT;
+        switch (phase) {
+            case SAVED: title = place + (fr ? " : manœuvre de " : ": manoeuvre of ") + metres(w.learnedMetres(), fr); text = fr ? "Arrête-toi à peu près au même départ." : "Stop at about the same starting place."; go = fr ? "Rejouer" : "Do it again"; break;
+            case LEARNING: title = fr ? "Fais ta manœuvre, je regarde" : "Do your manoeuvre, I am watching"; text = metres(w.learnedMetres(), fr) + (fr ? " appris. Touche quand tu es garé." : " learned. Tap once parked."); go = fr ? "C’est fini" : "Finished"; color = MosaicChrome.ACCENT; break;
+            case LOOKING: title = fr ? "Je reconnais le sol…" : "Looking at the ground…"; text = fr ? "Ne bouge pas." : "Do not move."; go = null; break;
+            case FAR: title = fr ? "Je ne reconnais pas l’endroit" : "I do not know this place"; text = fr ? "Approche-toi du départ, à moins de 1,50 m." : "Get within 1.5 m of the start."; go = fr ? "Réessayer" : "Try again"; color = MosaicChrome.AMBER; break;
+            case DONE: title = fr ? "C’est garé" : "Parked"; text = fr ? "Vérifie les distances, puis mets-toi en P." : "Check the distances, then select P."; go = "OK"; color = MosaicChrome.GREEN; break;
+            case LOST: title = fr ? "Aide arrêtée" : "Help stopped"; text = fr ? "Trop loin du chemin appris, ou trop vite." : "Too far from the learned way, or too fast."; go = "OK"; color = MosaicChrome.AMBER; break;
+            default: title = place + (fr ? " : rien d’appris" : ": nothing learned"); text = fr ? "Arrête-toi là d’où tu pars toujours, puis apprends-moi." : "Stop where you always start, then show me."; go = fr ? "Apprendre" : "Learn";
+        }
+        p.text(title, r[0] + 28 * s, r[1] + 48 * s, 34 * s, true, Painter.LEFT, color);
+        p.text(text, r[0] + 28 * s, r[1] + 106 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
+        if (phase == Maneuver.Phase.EMPTY || phase == Maneuver.Phase.SAVED || phase == Maneuver.Phase.FAR) {
+            key(p, button(0, width, height, rail, s), fr ? "Mémoire" : "Memory", false, true, s);
+            key(p, button(1, width, height, rail, s), place, false, true, s);
+        }
+        if (phase == Maneuver.Phase.SAVED) key(p, again(width, height, rail, s), fr ? "Refaire" : "Redo", false, true, s);
+        if (go != null) key(p, button(2, width, height, rail, s), go, true, true, s);
+    }
+    private static boolean within(int[] c, float[] xy, int i) { return xy[i] > c[0] + 4 && xy[i] < c[0] + c[2] - 4 && xy[i + 1] > c[1] + 4 && xy[i + 1] < c[1] + c[3] - 4; }
 
     private static void space(Painter p, ParkAssist a, int[] c, int color, boolean placing, float s) {
         float[] space = clip(c, screen(c, a.spotOutline())), goal = clip(c, screen(c, a.goalOutline()));
@@ -166,9 +228,7 @@ public final class ParkPanel {
     }
 
     /** Steering wheel as held now, and the mark it has to reach. */
-    private static void wheel(Painter p, ParkAssist a, float cx, float cy, float r, float s) {
-        double now = a.wheel(), want = a.wantedWheel();
-        boolean ready = a.wheelReady();
+    private static void wheel(Painter p, double now, double want, boolean ready, float cx, float cy, float r, float s) {
         int color = ready ? MosaicChrome.GREEN : MosaicChrome.AMBER;
         p.ring(cx, cy, r - 7 * s, 14 * s, 0xFF303A46);
         double from = Math.min(now, want), to = Math.max(now, want);

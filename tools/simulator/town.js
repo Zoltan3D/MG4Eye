@@ -54,7 +54,10 @@ for(let i=0;i<=11;i++){const x=i===7?35.8:i===8?41.7:-7+i*6.1;rect(x-.05,17.9,x+
 for(let i=0;i<9;i++)post(-8+i*8.4,17.2,.95,[.12,.14,.17]);
 for(const x of[-66,66])for(const y of[-44.6,20.6]){for(let i=0;i<7;i++)rect(x-3.4+i*1.05,y-1.4,x-2.9+i*1.05,y+1.4,line)}
 const moving=[];carMesh(moving,0,0,0,[.80,.12,.08]);
+// people for the surveillance test: +x is where they look
+const person=(()=>{const o=[],keep=solid.length;const add=(...a)=>box(...a);add(-.09,-.17,.09,-.03,0,.82,[.10,.13,.22]);add(-.09,.03,.09,.17,0,.82,[.10,.13,.22]);add(-.14,-.22,.14,.22,.82,1.46,[.62,.16,.12]);add(-.07,-.30,.07,-.22,.85,1.42,[.55,.14,.10]);add(-.07,.22,.07,.30,.85,1.42,[.55,.14,.10]);add(-.10,-.09,.10,.09,1.50,1.76,[.78,.58,.46]);add(-.11,-.10,.05,.10,1.70,1.80,[.12,.08,.05]);o.push(...solid.splice(keep));return o})();
+const trolley=(()=>{const keep=solid.length;box(.25,-.28,1.05,.28,.35,1.0,[.62,.65,.68]);box(.22,-.28,.28,.28,1.0,1.08,[.75,.12,.10]);for(const x of[.35,.95])for(const y of[-.24,.2])box(x,y,x+.1,y+.04,0,.12,[.05,.05,.05]);return solid.splice(keep)})();
 const START={creneau:{x:8.9,y:22.3,a:Math.PI,t:'Créneau'},bataille:{x:10.6,y:-30.6,a:0,t:'En bataille'},petite:{x:33.3,y:22.3,a:Math.PI,t:'Petite place'},sortie:{x:38.7,y:18.98,a:Math.PI,t:'Sortir'},garage:{x:14.6,y:25.6,a:Math.PI,t:'Garage étroit'}};
-return{flat:new Float32Array(flat),solid:new Float32Array(solid),moving:new Float32Array(moving),obs,free,START};
+return{flat:new Float32Array(flat),solid:new Float32Array(solid),moving:new Float32Array(moving),person:new Float32Array(person),trolley:new Float32Array(trolley),obs,free,START};
 })();
 if(typeof module!=='undefined')module.exports=T;

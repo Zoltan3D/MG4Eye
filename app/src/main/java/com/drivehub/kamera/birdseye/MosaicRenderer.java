@@ -120,6 +120,11 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     private volatile int glass;
     private volatile boolean still, watchGround;
     private volatile double crawlKmh;
+    private double nowKmh, nowSeconds;
+    private final com.drivehub.kamera.guard.LensCheck lensCheck = new com.drivehub.kamera.guard.LensCheck();
+    private long lensMs;
+    private int lensDue;
+    private volatile int dirtyCamera = -1;
 
     private static final class Ground {
         final MosaicGround mesh;
@@ -154,13 +159,15 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     /** Look for painted lines in the next pictures; the answer is fetched with {@link #takeLines()}. */
     public void findLines(LineFinder.Request request) { lineRequest = request; }
     public LineFinder.Result takeLines() { LineFinder.Result r = lineResult; lineResult = null; return r; }
-    public boolean wantsPixels(int camera) { return lineRequest != null || lineFinder != null && lineFinder.wants(camera) || watchGround && camera < 2; }
+    public boolean wantsPixels(int camera) { return lineRequest != null || lineFinder != null && lineFinder.wants(camera) || watchGround && camera < 2 || (lensDue >> camera & 1) != 0; }
     /** 0 solid, 1 see-through, 2 nearly gone. Pinching close in the 3D view does the same for a moment. */
     public void setGlass(int level) { glass = level; }
     /** The car reports no speed below about 0.3 km/h: the cameras then measure the movement themselves. */
     public void setStill(boolean reportedStill, boolean inGear) { still = reportedStill; watchGround = reportedStill && inGear; if (!watchGround) crawlKmh = 0; }
     /** Speed seen by the cameras while the car reports none; negative backwards. */
     public double crawlKmh() { return crawlKmh; }
+    /** Camera with something on its lens, or -1. */
+    public int dirtyCamera() { return dirtyCamera; }
     public void invalidateFrames() { resetGeneration++; freshMask = 0; displayMask = 0; }
 
     /** Worker thread: both ground surfaces for one calibration. */
@@ -232,6 +239,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             }
             if (fresh == 15) gains = balance.update();
             animate(flat, recent);
+            remember(around, nowKmh, nowSeconds, recent);
             if (lensPlan != p || lensScene != flat) rebuildLenses(p, flat);
             GLES20.glEnable(GLES20.GL_SCISSOR_TEST);
             for (int i = 0; i < p.kinds.length; i++) {
@@ -254,6 +262,9 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     }
 
     private void uploadCameras(Surroundings around) {
+        long nowMs = SystemClock.elapsedRealtime();
+        // Twice a second while driving: a parked car always sees the same wall.
+        if (Math.abs(speedKmh) > 3 && nowMs - lensMs > 500) { lensMs = nowMs; lensDue = 15; }
         for (int i = 0; i < 4; i++) {
             upload.position(0);
             long captured = frames.copy(i, upload, capturedUs[i]);
@@ -265,6 +276,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             balance.measure(i, upload);
             if (lineFinder != null) lineFinder.sample(i, upload);
             if (watchGround && i < 2) crawl(around, i);
+            if ((lensDue >> i & 1) != 0) { lensDue &= ~(1 << i); lensCheck.sample(i, upload); if (lensDue == 0) dirtyCamera = lensCheck.dirty(); }
             capturedUs[i] = captured;
         }
     }
@@ -286,7 +298,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         double seconds = previousMs == 0 ? 0 : Math.min(0.1, (now - previousMs) / 1000.0);
         previousMs = now;
         double kmh = still ? crawlKmh : speedKmh;
-        remember(scene, kmh, seconds, recent);
+        nowKmh = kmh; nowSeconds = seconds;
         rolling = (rolling + kmh / 3.6 * seconds / 0.35) % (2 * Math.PI);
         WheelSteering.Angles angles = steering.angles();
         WheelGuides.Direction direction = angles.guidanceDirection == null ? WheelGuides.Direction.REVERSE : angles.guidanceDirection;
@@ -301,12 +313,14 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         crawlKmh = tracker.kmh(SystemClock.elapsedRealtime());
     }
 
-    private void remember(RivelaScene scene, double kmh, double seconds, int recent) {
+    private void remember(Surroundings around, double kmh, double seconds, int recent) {
         if (memoryFailed) return;
         try {
             if (memory == null) memory = new GroundMemory();
             boolean slow = memory.move(kmh, steering.angles().curvaturePerMm, seconds);
-            if (!slow || recent != 15 || flatGround == null) return;
+            if (!slow || recent != 15) return;
+            flatGround = ground(around.flat, flatGround);
+            RivelaScene scene = around.scene;
             // The first rings of the ground mesh: about a metre around the body.
             memory.remember(scene.car, m -> drawGround(flatGround, scene, m, recent, true));
             GLES20.glClearColor(0.031f, 0.037f, 0.047f, 1);

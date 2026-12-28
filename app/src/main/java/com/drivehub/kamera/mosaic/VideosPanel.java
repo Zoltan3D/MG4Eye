@@ -15,7 +15,12 @@ public final class VideosPanel {
     static final int PER_PAGE = 8;
 
     private static float[] tab(int i, int width, float s) { return new float[]{width - (2 - i) * 236 * s - 8 * s, 14 * s, 226 * s, 60 * s}; }
-    private static float[] card(int i, int width, int height, float rail, float s) {
+    /** A handful of pictures gets the whole height. */
+    private static float[] card(MosaicState m, int i, int width, int height, float rail, float s) {
+        if (entries(m) - m.page * PER_PAGE <= 4) {
+            float gap = 14 * s, w = (width - rail - 16 * s - 3 * gap) / 4;
+            return new float[]{rail + 8 * s + i * (w + gap), 112 * s, w, 0.72f * w + 72 * s};
+        }
         float gap = 14 * s, w = (width - rail - 16 * s - 3 * gap) / 4, top = 92 * s, h = (height - top - 14 * s - gap) / 2;
         return new float[]{rail + 8 * s + (i % 4) * (w + gap), top + (i / 4) * (h + gap), w, h};
     }
@@ -27,7 +32,7 @@ public final class VideosPanel {
     MosaicChrome.Hit hit(MosaicState m, int width, int height, float rail, float s, float x, float y) {
         for (int i = 0; i < 2; i++) if (in(tab(i, width, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TAB, i);
         if (pages(m) > 1) for (int i = 0; i < 2; i++) if (in(next(i, width, height, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.PAGE, i == 0 ? -1 : 1);
-        for (int i = 0; i < PER_PAGE; i++) if (m.page * PER_PAGE + i < entries(m) && in(card(i, width, height, rail, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.CARD, m.page * PER_PAGE + i);
+        for (int i = 0; i < PER_PAGE; i++) if (m.page * PER_PAGE + i < entries(m) && in(card(m, i, width, height, rail, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.CARD, m.page * PER_PAGE + i);
         return new MosaicChrome.Hit(MosaicChrome.Action.NONE, -1);
     }
     private static float[] next(int i, int width, int height, float s) { return new float[]{width - 2 * 236 * s - (2 - i) * 78 * s - 24 * s, 14 * s, 68 * s, 60 * s}; }
@@ -57,7 +62,7 @@ public final class VideosPanel {
         for (int i = 0; i < PER_PAGE; i++) {
             int k = m.page * PER_PAGE + i;
             if (k >= n) break;
-            float[] r = card(i, width, height, rail, s);
+            float[] r = card(m, i, width, height, rail, s);
             if (events != null) event(p, m, events[k], r, s); else clip(p, m, m.clips[k], r, s);
         }
         if (n == 0) p.text(m.tab == 0 ? fr ? "Rien à regarder" : "Nothing to see" : fr ? "Aucune vidéo pour l’instant" : "No videos yet", rail + (width - rail) / 2, height / 2f, 28 * s, true, Painter.CENTER, MosaicChrome.MUTED);
@@ -137,8 +142,8 @@ public final class VideosPanel {
         for (float mark : m.replayMarks) if (m.replayLength > 0) p.fillRound(t[0] + t[2] * (float) (mark / m.replayLength) - 3 * s, cy - 18 * s, 6 * s, 36 * s, 3 * s, MosaicChrome.RED);
         p.circle(t[0] + t[2] * at, cy, 14 * s, 0xFFFFFFFF);
         float w = p.measure(m.replayTitle, 24 * s, true) + 44 * s;
-        p.fillRound(rail + (width - rail - w) / 2, 14 * s, w, 50 * s, 25 * s, 0xE60C0F13);
-        p.text(m.replayTitle, rail + (width - rail) / 2, 39 * s, 24 * s, true, Painter.CENTER, MosaicChrome.TEXT);
+        p.fillRound(rail + (width - rail - w) / 2, top - 66 * s, w, 50 * s, 25 * s, 0xE60C0F13);
+        p.text(m.replayTitle, rail + (width - rail) / 2, top - 41 * s, 24 * s, true, Painter.CENTER, MosaicChrome.TEXT);
     }
     static String clock(double seconds) { int q = (int) Math.max(0, seconds); return q / 60 + ":" + (q % 60 < 10 ? "0" : "") + q % 60; }
 }

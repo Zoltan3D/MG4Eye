@@ -42,7 +42,8 @@ public final class GroundTracker {
         double shift = shift(before[side], a);
         newestMs[side] = ms;
         speed[side] = Double.isNaN(shift) || Math.abs(shift) < 3 ? 0 : shift / (ms - beforeMs[side]) * 3.6;
-        keep(side, ms);
+        // A short way is measured badly: wait until it is longer than one cell, but not for ever.
+        if (Double.isNaN(shift) || Math.abs(shift) > 25 || ms - beforeMs[side] > 550) keep(side, ms);
     }
     private void keep(int side, long ms) { before[side] = now[side].clone(); beforeMs[side] = ms; }
 

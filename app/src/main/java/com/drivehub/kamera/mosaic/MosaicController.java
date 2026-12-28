@@ -1,7 +1,9 @@
 package com.drivehub.kamera.mosaic;
 
 import com.drivehub.kamera.guard.AbsenceReport;
+import com.drivehub.kamera.park.GroundPatch;
 import com.drivehub.kamera.park.LineFinder;
+import com.drivehub.kamera.park.Maneuver;
 import com.drivehub.kamera.park.ParkAssist;
 import com.drivehub.kamera.park.ParkSpot;
 import com.drivehub.kamera.steering.SteeringModel;
@@ -11,7 +13,7 @@ public final class MosaicController {
     /** Small text store; the car uses the app preferences. */
     public interface Store { String get(String key); void put(String key, String value); }
 
-    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PANELS = "mosaicTightParking", KEY_PARKED = "mosaicParkedKerb", KEY_GLASS = "mosaicGlass";
+    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PANELS = "mosaicTightParking", KEY_PARKED = "mosaicParkedKerb", KEY_GLASS = "mosaicGlass", KEY_WAY = "mosaicWay_";
     private static final int UNKNOWN = 0, P = 1, R = 2, N = 3;
     public final MosaicState state = new MosaicState();
     private final Store store;
@@ -24,6 +26,10 @@ public final class MosaicController {
     private String parkedKerb;
     private String outSensors = "";
     private boolean lastLeft, settled = true, stubborn;
+    private final Maneuver way = new Maneuver(new SteeringModel().maxCurvaturePerMm() * 1000);
+    private boolean wantGround;
+    private int dirtyTold = -1;
+    private GroundPatch here;
     private final ParkAssist park = new ParkAssist(new SteeringModel().maxCurvaturePerMm() * 1000);
 
     public MosaicController(Store store) {
@@ -54,9 +60,17 @@ public final class MosaicController {
         return refresh() | changed | interrupted;
     }
 
-    public void opened() { kerb = false; state.park = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.toast = ""; refresh(); }
+    public void opened() { kerb = false; state.park = null; state.way = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.toast = ""; refresh(); }
 
     public boolean toggleKerb() { kerb = !kerb; state.zoomed = -1; return refresh(); }
+
+    /** Says it once per drive: a dirty lens makes every picture useless. */
+    public void dirty(int camera) {
+        if (camera < 0 || dirtyTold == camera || state.screen != MosaicState.Screen.CAMERAS) return;
+        dirtyTold = camera;
+        String[] fr = {"gauche", "droite", "avant", "arrière"}, en = {"left", "right", "front", "rear"};
+        state.toast = state.french ? "Caméra " + fr[camera] + " sale ou bouchée : un coup de chiffon" : "The " + en[camera] + " camera is dirty: please wipe it";
+    }
 
     // ---- videos ----
     public void openVideos(int tab) { state.screen = MosaicState.Screen.VIDEOS; state.tab = tab; state.page = 0; state.unseen = false; state.zoomed = -1; leaveEditing(); }
@@ -93,7 +107,7 @@ public final class MosaicController {
         boolean close = metres(state.frontCm) > 0 || metres(state.rearCm) > 0;
         if (!close && !parkedKerb.equals(kerbRight ? "right" : "left")) return false;
         offered = true;
-        state.park = park;
+        state.park = park; state.way = null;
         state.zoomed = -1; state.onLines = false; settled = true;
         park.begin(true, kerbRight);
         measureOut();
@@ -110,13 +124,15 @@ public final class MosaicController {
     public void togglePark() {
         state.zoomed = -1;
         leaveEditing();
-        if (state.park != null) { state.park = null; return; }
+        if (state.park != null) { state.park = null; state.way = null; return; }
+        state.way = null;
         state.park = park;
         state.onLines = false; settled = true;
         park.begin(true, !lastLeft);
     }
     /** @param signedKmh negative in reverse, NaN when unknown @param curvaturePerMm positive right, NaN when unknown */
     public void drive(double signedKmh, double curvaturePerMm, double seconds) {
+        if (state.way != null) { way.update(signedKmh, curvaturePerMm * 1000, seconds); return; }
         if (state.park == null) return;
         // Sensors often wake up only when the car leaves P: follow them until the driver sets the ends by hand.
         if (park.phase() == ParkAssist.Phase.PLACE && park.spot().leaving && !outSensors.isEmpty() && !outSensors.equals(state.frontCm + "/" + state.rearCm)) measureOut();
@@ -128,7 +144,8 @@ public final class MosaicController {
     public void parkKind() {
         ParkSpot s = park.spot();
         state.onLines = false; settled = true;
-        if (s.leaving) park.begin(true, s.right);
+        if (state.way != null) { way.cancel(); state.way = null; park.begin(true, s.right); }
+        else if (s.leaving) { state.way = way; way.load(store.get(KEY_WAY + state.waySlot)); }
         else if (s.parallel) park.begin(false, s.right);
         else { park.begin(true, s.right); measureOut(); }
     }
@@ -139,8 +156,14 @@ public final class MosaicController {
         outSensors = "";
         park.place(spot); state.onLines = false; settled = false;
     }
+    /** Shows the same place again, over the old one. */
+    public void wayAgain() { if (state.way != null && way.phase() == Maneuver.Phase.SAVED) { way.load(null); wantGround = true; } }
+    /** Set when the present place has to be recognised; {@link Maneuver#locate} takes a moment, so the owner runs it aside. */
+    public GroundPatch takeHere() { GroundPatch g = here; here = null; return g; }
+    public Maneuver way() { return way; }
     /** What the line finder should look at now, or null. */
     public LineFinder.Request wantLines() {
+        if (state.way != null) { boolean w = wantGround; wantGround = false; return w ? LineFinder.Request.ground() : null; }
         if (state.park == null || state.grip != ParkPanel.Grip.NONE || park.spot().leaving) return null;
         if (park.guiding()) return state.onLines ? new LineFinder.Request(park.spot(), true) : null;
         if (park.phase() != ParkAssist.Phase.PLACE || settled) return null;
@@ -149,16 +172,27 @@ public final class MosaicController {
         return new LineFinder.Request(park.spot(), false);
     }
     public void lines(LineFinder.Result found) {
+        if (found.ground != null) { if (state.way != null) { if (way.phase() == Maneuver.Phase.LOOKING) here = found.ground; else way.learn(found.ground); } return; }
         if (state.park == null || found.spot == null || state.grip != ParkPanel.Grip.NONE) return;
         if (found.request.follow()) park.correct(found.request.guess(), found.spot, 0.35);
         else if (park.phase() == ParkAssist.Phase.PLACE && settled) { park.place(found.spot); state.onLines = true; }
     }
     private static double metres(int cm) { return cm > 0 && cm < 150 ? cm / 100.0 : -1; }
     public void parkSide() {
+        if (state.way != null) { state.waySlot = (state.waySlot + 1) % 3; way.load(store.get(KEY_WAY + state.waySlot)); return; }
         park.place(park.spot().otherSide()); state.onLines = false;
     }
     /** The one big button: start, or point at the space again. */
-    public void parkGo() { if (park.phase() == ParkAssist.Phase.PLACE) park.confirm(); else park.cancel(); }
+    public void parkGo() {
+        if (state.way != null) {
+            switch (way.phase()) {
+                case EMPTY: wantGround = true; break;
+                case LEARNING: if (way.finish()) store.put(KEY_WAY + state.waySlot, way.format()); break;
+                case SAVED: case FAR: way.look(); wantGround = true; break;
+                default: way.cancel();
+            }
+            return;
+        } if (park.phase() == ParkAssist.Phase.PLACE) park.confirm(); else park.cancel(); }
 
     private boolean refresh() {
         if (state.editing) return false;

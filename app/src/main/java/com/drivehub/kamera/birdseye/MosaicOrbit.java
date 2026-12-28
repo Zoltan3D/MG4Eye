@@ -11,6 +11,8 @@ public final class MosaicOrbit {
     public synchronized void zoom(float factor) {
         if (Float.isFinite(factor) && factor > 0) distance = Math.max(4300, Math.min(15000, distance / factor));
     }
+    /** Look over the car towards one of the eight places around it, clockwise from the front. */
+    public synchronized void look(int side) { yaw = side < 0 ? YAW : -45 * side; pitch = 34; distance = DISTANCE; }
     public synchronized void reset() { yaw = YAW; pitch = PITCH; distance = DISTANCE; }
     public synchronized void set(float yaw, float pitch, float distance) {
         this.yaw = yaw % 360; this.pitch = Math.max(14, Math.min(84, pitch)); this.distance = Math.max(4300, Math.min(15000, distance));

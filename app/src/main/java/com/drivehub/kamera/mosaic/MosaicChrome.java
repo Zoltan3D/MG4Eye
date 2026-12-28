@@ -8,7 +8,7 @@ import com.drivehub.kamera.park.ParkSpot;
  * sits on the rail next to the driver. Sizes are for the 640 px high MG4 image area and scale with the height.
  */
 public final class MosaicChrome {
-    public enum Action { NONE, CLOSE, ARRANGE, DONE, RESET, KERB, SAVE_EVENT, SETTINGS, PANELS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO,
+    public enum Action { NONE, CLOSE, ARRANGE, DONE, RESET, KERB, SAVE_EVENT, SETTINGS, PANELS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO, PARK_AGAIN,
             VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS }
     public static final class Hit {
         public final Action action;
@@ -79,7 +79,7 @@ public final class MosaicChrome {
     public float topSpanMm(MosaicState m) { return m.park == null ? 0 : ParkPanel.SPAN_MM; }
     public float topShiftMm() { return ParkPanel.SHIFT_MM; }
     /** Part of the space being placed that lies under the finger. */
-    public ParkPanel.Grip parkGrip(MosaicState m, float x, float y) { return m.park == null ? ParkPanel.Grip.NONE : parkPanel.grip(m.park, cells(m)[0], x, y, s); }
+    public ParkPanel.Grip parkGrip(MosaicState m, float x, float y) { return m.park == null || m.way != null ? ParkPanel.Grip.NONE : parkPanel.grip(m.park, cells(m)[0], x, y, s); }
     public ParkSpot parkDrag(MosaicState m, ParkPanel.Grip grip, float dx, float dy) { return parkPanel.drag(m.park.spot(), grip, cells(m)[0], dx, dy); }
 
     public Hit hit(MosaicState m, float x, float y) {
@@ -100,7 +100,7 @@ public final class MosaicChrome {
         }
         if (m.screen == MosaicState.Screen.VIDEOS) return videos.hit(m, width, height, rail(), s, x, y);
         if (m.screen == MosaicState.Screen.REPLAY) return videos.hitPlayer(m, width, height, rail(), s, x, y);
-        if (m.park != null) return new Hit(parkPanel.hit(m.park, width, height, rail(), s, x, y), -1);
+        if (m.park != null) return new Hit(parkPanel.hit(m, width, height, rail(), s, x, y), -1);
         if (m.editing) for (int i = 0; i < MosaicTemplate.values().length; i++) if (in(template(i), x, y)) return new Hit(Action.TEMPLATE, i);
         if (m.editing) for (int i = 0; i < MosaicScene.values().length; i++) if (in(tab(i), x, y)) return new Hit(Action.SCENE, i);
         if (m.zoomed >= 0) return new Hit(Action.CELL, m.zoomed);
