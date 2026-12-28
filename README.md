@@ -9,11 +9,17 @@ Application caméra 360° et dashcam pour la MG4 Electric (écran d'origine, And
 - Marche arrière : la vue s'ouvre seule, trois boutons, caméra arrière toujours grande.
 - Si l'image arrière n'arrive pas, la caméra d'origine de la voiture reprend la main (logique de 360cam).
 
-## Aide au créneau et à la bataille
+## Aide au parking
 
 En D, à l'arrêt à côté de la place, touche **P** sur la barre de gauche. Glisse le cadre sur la place, puis « C'est parti » :
-l'écran donne une consigne à la fois (avancer, s'arrêter, braquer, reculer). L'app ne conduit jamais. La position est
-estimée avec la vitesse et l'angle du volant : elle dérive un peu, les capteurs et la caméra restent la référence.
+l'écran donne une consigne à la fois. L'app ne conduit jamais.
+
+- **Créneau** : à partir d'environ 5,30 m, en plusieurs allers-retours si la place est courte.
+- **Bataille** : en marche arrière.
+- **Sortir** : garé en P, le clignotant vers la route ouvre l'aide, du bon côté.
+- Le cadre se cale sur les lignes blanches quand il y en a, et suit leur position pendant la manœuvre.
+- La position est estimée avec la vitesse et l'angle du volant ; les capteurs de parking ont le dernier mot.
+
 Pas encore essayée dans une vraie voiture.
 
 ## Essayer sans voiture

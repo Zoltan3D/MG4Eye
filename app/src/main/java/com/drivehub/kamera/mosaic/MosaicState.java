@@ -27,5 +27,7 @@ public final class MosaicState {
     public ParkAssist park;
     /** Part of the space under the finger. */
     public ParkPanel.Grip grip = ParkPanel.Grip.NONE;
+    /** The space was laid onto painted lines. */
+    public boolean onLines;
     public String message = "", toast = "";
 }

@@ -92,6 +92,21 @@ public class ParkAssistTest {
         assertTrue(worst < 5 && side < 0.3);
     }
 
+    /** The driver drew the frame longer than the real gap; the bumper sensors must sort it out. */
+    @Test public void aFrameDrawnTooLongIsSavedByTheSensors() {
+        for (boolean right : new boolean[]{true, false}) for (double real = 5.4; real < 6.3; real += 0.1) for (double extra = 0.2; extra < 0.75; extra += 0.1) for (double shift = -0.5; shift <= 0.51; shift += 0.5) {
+            Driver d = new Driver(6);
+            double side = right ? 2.8 : -2.8;
+            d.walls = new ParkSpot(true, right, -4, side, real);
+            d.assist.begin(true, right);
+            // The front end is what the driver sees best next to the car; the error is mostly at the rear.
+            d.assist.place(new ParkSpot(true, right, -4 - extra / 2 + shift * 0.1, side, real + extra));
+            assertTrue(d.assist.confirm());
+            assertEquals(right + " " + real + " +" + extra + " " + shift, "DONE", d.run(0, 0, 0.05));
+            assertEquals(0, Math.toDegrees(d.trueHeading), 4);
+        }
+    }
+
     @Test public void theCarGetsOutOfAShortSpaceWithoutTouching() {
         double near = 9;
         int used = 0, most = 0;

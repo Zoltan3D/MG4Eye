@@ -7,6 +7,7 @@ import android.opengl.Matrix;
 import android.os.SystemClock;
 import com.drivehub.kamera.mosaic.ExposureBalance;
 import com.drivehub.kamera.mosaic.TileKind;
+import com.drivehub.kamera.park.LineFinder;
 import com.drivehub.kamera.parking.PdcGeometry;
 import com.drivehub.kamera.steering.WheelGuides;
 import java.nio.ByteBuffer;
@@ -86,6 +87,10 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     private volatile float speedKmh;
     private volatile boolean closeWalls;
     private volatile int resetGeneration;
+    private volatile LineFinder.Request lineRequest;
+    private volatile LineFinder.Result lineResult;
+    private LineFinder lineFinder;
+    private RivelaScene lineScene;
     private int appliedGeneration;
 
     public volatile int freshMask, displayMask, contextGeneration;
@@ -138,6 +143,10 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     /** Never used in reverse, where only plain camera geometry is shown. Tight car park: neighbours stand up beside the car instead of being smeared over the ground. */
     public void setCloseWalls(boolean enabled) { closeWalls = enabled; }
     public void setSpeedKmh(float kmh) { speedKmh = Float.isFinite(kmh) ? Math.max(-60, Math.min(60, kmh)) : 0; }
+    /** Look for painted lines in the next pictures; the answer is fetched with {@link #takeLines()}. */
+    public void findLines(LineFinder.Request request) { lineRequest = request; }
+    public LineFinder.Result takeLines() { LineFinder.Result r = lineResult; lineResult = null; return r; }
+    public boolean wantsPixels(int camera) { return lineRequest != null || lineFinder != null && lineFinder.wants(camera); }
     public void invalidateFrames() { resetGeneration++; freshMask = 0; displayMask = 0; }
 
     /** Worker thread: both ground surfaces for one calibration. */
@@ -197,7 +206,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
                 balanceScene = flat;
             }
             boolean allowed = frames.allowed();
-            if (allowed) uploadCameras();
+            if (allowed) { lines(around); uploadCameras(); }
             int fresh = 0, visible = 0, recent = 0;
             if (allowed && frames.allowed() && generation == resetGeneration) {
                 long now = frames.clockUs();
@@ -238,8 +247,21 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i]);
             GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, 360, 480, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, upload);
             balance.measure(i, upload);
+            if (lineFinder != null) lineFinder.sample(i, upload);
             capturedUs[i] = captured;
         }
+    }
+
+    private void lines(Surroundings around) {
+        if (lineFinder != null) {
+            LineFinder.Result found = lineFinder.finish();
+            if (found != null) lineResult = found;
+        }
+        LineFinder.Request wanted = lineRequest;
+        if (wanted == null) return;
+        if (lineScene != around.scene) { lineFinder = new LineFinder(around.cameras, around.scene.car); lineScene = around.scene; }
+        lineFinder.start(wanted);
+        lineRequest = null;
     }
 
     private void animate(RivelaScene scene, int recent) {

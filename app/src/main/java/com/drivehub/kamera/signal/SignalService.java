@@ -1152,7 +1152,33 @@ public class SignalService extends Service {
         finally { CameraHandoffController.demand("signal-policy", false); }
     }
 
+    /** In P since the last real drive: the next indicator means leaving the space. */
+    private boolean parkedSinceDrive;
+    private static volatile boolean leaving;
+    /** Asked once by the camera screen when it opens. */
+    public static boolean takeLeaving() { boolean was = leaving; leaving = false; return was; }
+    private final Runnable drivingCheck = new Runnable() {
+        @Override public void run() {
+            if (!parkedSinceDrive || currentGear == 1) return;
+            float kmh = com.drivehub.kamera.helper.vehiclesensors.VehicleSpeedReader.readSpeedKmhOrNaN();
+            if (kmh > 8) parkedSinceDrive = false; else mainHandler.postDelayed(this, 1000);
+        }
+    };
+    /** Opens the camera screen, which shows the way out when a car stands close by or the help parked here. */
+    private boolean openForLeaving(CameraIndex side) {
+        if (!parkedSinceDrive || currentGear == REVERSE_GEAR_VALUE) return false;
+        float kmh = com.drivehub.kamera.helper.vehiclesensors.VehicleSpeedReader.readSpeedKmhOrNaN();
+        if (kmh > 0.5f) return false;
+        parkedSinceDrive = false;
+        leaving = true;
+        try { startActivity(MainActivity.showCameraIntent(this, side.getVideoIndex())); }
+        catch (RuntimeException error) { Log.w(TAG, "Leaving view", error); return false; }
+        return true;
+    }
+
     private void updateOverlayDecisionForCameraAccess() {
+        if (currentGear == 1) parkedSinceDrive = true;
+        else if (parkedSinceDrive) { mainHandler.removeCallbacks(drivingCheck); mainHandler.postDelayed(drivingCheck, 1000); }
         updateReverseLaunch();
         // OEM ownership takes priority over main routing, including reverse and Settings.
         if (updateOemCameraAccess()) return;
@@ -1264,6 +1290,7 @@ public class SignalService extends Service {
 
         currentMode = nextMode;
         mainHandler.removeCallbacks(hideRunnable);
+        if ((nextMode == 1 || nextMode == 2) && openForLeaving(nextMode == 1 ? CameraIndex.LEFT : CameraIndex.RIGHT)) return;
         if (nextMode == 1) {
             markOverlayShownNow();
             OverlayService.showOverlay(this, CameraIndex.LEFT.getVideoIndex());

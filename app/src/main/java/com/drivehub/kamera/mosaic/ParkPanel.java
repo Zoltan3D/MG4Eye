@@ -80,9 +80,9 @@ public final class ParkPanel {
         p.fillRound(r[0], r[1], r[2], r[3], 20 * s, 0xFF12161C);
         float x = r[0] + 28 * s, y = r[1];
         if (placing) {
-            p.text(a.spot().leaving ? fr ? "Règle les deux bouts sur les voitures" : "Set both ends to the other cars" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+            p.text(a.spot().leaving ? fr ? "Vérifie les deux bouts du cadre" : "Check both ends of the frame" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
             p.circle(x + 9 * s, y + 104 * s, 9 * s, color);
-            p.text(verdict(a, fr), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
+            p.text(verdict(a, fr) + (m.onLines ? fr ? " · calé sur les lignes" : " · on the lines" : ""), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
             key(p, button(0, width, height, rail, s), a.spot().leaving ? fr ? "Sortir" : "Get out" : a.spot().parallel ? fr ? "Créneau" : "Kerb" : fr ? "Bataille" : "Bay", false, true, s);
             key(p, button(1, width, height, rail, s), a.spot().right ? fr ? "À droite" : "Right" : fr ? "À gauche" : "Left", false, true, s);
             key(p, button(2, width, height, rail, s), fr ? "C’est parti" : "Start", true, good, s);
@@ -119,8 +119,8 @@ public final class ParkPanel {
         p.polyline(space, true, (placing ? 5 : 3.5f) * s, color);
         if (!placing) { if (!a.spot().leaving && goal != null) p.polyline(goal, true, 2.5f * s, 0xB0FFFFFF); return; }
         ParkSpot q = a.spot();
-        if (q.leaving) { ends(p, q, c, color, s); return; }
-        if (q.parallel) ends(p, q, c, color, s);
+        if (q.leaving) { ends(p, a, c, color, s); return; }
+        if (q.parallel) ends(p, a, c, color, s);
         float x = Math.max(c[0] + 40 * s, Math.min(c[0] + c[2] - 40 * s, px(c, q.side))), y = py(c, q.forward);
         for (int d = -1; d <= 1; d += 2) {
             p.polyline(new float[]{x - 9 * s, y + d * 17 * s, x, y + d * 26 * s, x + 9 * s, y + d * 17 * s}, false, 4 * s, 0xFFFFFFFF);
@@ -150,9 +150,11 @@ public final class ParkPanel {
     }
 
     /** Handles on the front and rear edge. */
-    private static void ends(Painter p, ParkSpot q, int[] c, int color, float s) {
+    private static void ends(Painter p, ParkAssist a, int[] c, int color, float s) {
         for (int end = -1; end <= 1; end += 2) {
-            float x = px(c, q.side), y = py(c, q.forward + end * q.length / 2);
+            float[] o = screen(c, a.spotOutline());
+            int i = end > 0 ? 0 : 2, k = end > 0 ? 6 : 4;
+            float x = (o[i] + o[k]) / 2, y = (o[i + 1] + o[k + 1]) / 2;
             p.fillRound(x - 34 * s, y - 13 * s, 68 * s, 26 * s, 13 * s, color);
             p.polyline(new float[]{x - 12 * s, y, x + 12 * s, y}, false, 4 * s, INK);
         }

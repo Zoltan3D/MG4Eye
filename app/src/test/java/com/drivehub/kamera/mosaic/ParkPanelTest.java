@@ -45,6 +45,34 @@ public class ParkPanelTest {
         assertNull(c.state.park);
     }
 
+    @Test public void theIndicatorOpensTheWayOutOnceAfterStandingInP() {
+        MosaicController c = controller();
+        c.vehicle(4, false, 0, true, false);
+        c.state.frontCm = 60;
+        c.vehicle(4, false, 0, true, false);
+        assertNull("waiting at a red light", c.state.park);
+        c.vehicle(1, false, 0, false, false);
+        c.vehicle(1, false, 0, true, false);
+        assertNotNull(c.state.park);
+        assertTrue(c.state.park.spot().leaving);
+        assertTrue("indicating left: kerb on the right", c.state.park.spot().right);
+        assertEquals(4.287 + 0.6 + 0.7, c.state.park.spot().length, 0.01);
+        c.state.rearCm = 90;
+        c.drive(0, 0, 0.1);
+        assertEquals(4.287 + 0.6 + 0.9, c.state.park.spot().length, 0.01);
+        c.togglePark();
+        c.vehicle(4, false, 0, true, false);
+        assertNull("closed by the driver: not again", c.state.park);
+    }
+
+    @Test public void withoutNeighboursTheIndicatorOnlyShowsTheSideView() {
+        MosaicController c = controller();
+        c.vehicle(1, false, 0, false, false);
+        c.vehicle(4, false, 0, false, true);
+        assertNull(c.state.park);
+        assertEquals(MosaicScene.TURN_RIGHT, c.state.scene);
+    }
+
     @Test public void theRearCameraStaysOnScreenAndCannotBeHidden() {
         MosaicController c = controller();
         MosaicChrome chrome = new MosaicChrome();

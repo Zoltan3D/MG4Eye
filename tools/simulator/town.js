@@ -49,11 +49,12 @@ for(const[x,y,d]of[[4,-30.8,1],[34,-30.8,1],[18,-13.9,-1],[48,-13.9,-1]]){rect(x
 for(const[x,y]of[[62,-30],[62,-20],[-9,-30],[-9,-14]])post(x,y,1.1);
 // kerb parking along the street
 pave(-10,5,64,17.8);house(-7,-1.5+8,12,15,8,HC[3]);house(16,6.5,33,15,10,HC[5]);house(37,6.5,60,15,7,HC[4]);
-for(let i=0;i<=11;i++){const x=-7+i*6.1;rect(x-.05,17.9,x+.05,20,line);if(i<11&&![3,7].includes(i))parked(x+3.05,18.95,Math.PI);}rect(-7,19.96,60.1,20.06,line);
+// the second free space is a tight one: 5.45 m between the bumpers
+for(let i=0;i<=11;i++){const x=i===7?35.8:i===8?41.7:-7+i*6.1;rect(x-.05,17.9,x+.05,20,line);if(i<11&&![3,7].includes(i))if(i===6||i===8){const q=i===6?33.905:43.595;shadow(q,18.95,Math.PI);carMesh(solid,q,18.95,Math.PI,PAL[i]);block(q,18.95,2.12,.9,Math.PI)}else parked(-7+i*6.1+3.05,18.95,Math.PI);}rect(-7,19.96,60.1,20.06,line);
 for(let i=0;i<9;i++)post(-8+i*8.4,17.2,.95,[.12,.14,.17]);
 for(const x of[-66,66])for(const y of[-44.6,20.6]){for(let i=0;i<7;i++)rect(x-3.4+i*1.05,y-1.4,x-2.9+i*1.05,y+1.4,line)}
 const moving=[];carMesh(moving,0,0,0,[.80,.12,.08]);
-const START={creneau:{x:8.9,y:22.3,a:Math.PI,t:'Créneau'},bataille:{x:10.6,y:-30.6,a:0,t:'En bataille'},garage:{x:14.6,y:25.6,a:Math.PI,t:'Garage étroit'}};
+const START={creneau:{x:8.9,y:22.3,a:Math.PI,t:'Créneau'},bataille:{x:10.6,y:-30.6,a:0,t:'En bataille'},petite:{x:33.3,y:22.3,a:Math.PI,t:'Petite place'},sortie:{x:38.7,y:18.98,a:Math.PI,t:'Sortir'},garage:{x:14.6,y:25.6,a:Math.PI,t:'Garage étroit'}};
 return{flat:new Float32Array(flat),solid:new Float32Array(solid),moving:new Float32Array(moving),obs,free,START};
 })();
 if(typeof module!=='undefined')module.exports=T;

@@ -30,6 +30,7 @@ import com.drivehub.kamera.mosaic.MosaicState;
 import com.drivehub.kamera.mosaic.MosaicTemplate;
 import com.drivehub.kamera.mosaic.ParkPanel;
 import com.drivehub.kamera.mosaic.TileKind;
+import com.drivehub.kamera.park.LineFinder;
 import com.drivehub.kamera.parking.PdcGeometry;
 import com.drivehub.kamera.parking.PdcReader;
 import com.drivehub.kamera.parking.PdcSnapshot;
@@ -75,7 +76,7 @@ public final class MosaicView extends FrameLayout {
     private volatile boolean calibrationMissing;
     private int routedCamera = CameraIndex.FRONT.getVideoIndex(), lastContext;
     private String shownToast = "";
-    private long parkMs;
+    private long parkMs, linesMs;
     private com.drivehub.kamera.park.ParkAssist.Phase parkPhase;
     private boolean parkStop;
     private android.media.ToneGenerator tone;
@@ -141,6 +142,7 @@ public final class MosaicView extends FrameLayout {
         if (resumed) return;
         resumed = true; failed = false; renderer.error = null;
         controller.opened();
+        if (SignalService.takeLeaving()) controller.cameFromP();
         CameraHandoffController.demand("mosaic", true);
         prefs.registerOnSharedPreferenceChangeListener(preferences);
         applyPreferences();
@@ -209,6 +211,9 @@ public final class MosaicView extends FrameLayout {
         parkMs = now;
         if (state.park == null) { parkPhase = null; return; }
         controller.drive(reversing ? -kmh : kmh, frame.steeringAvailable ? frame.wheels.curvaturePerMm : Double.NaN, seconds);
+        LineFinder.Result found = renderer.takeLines();
+        if (found != null) controller.lines(found);
+        if (now - linesMs > 200) { LineFinder.Request wanted = controller.wantLines(); if (wanted != null) { renderer.findLines(wanted); linesMs = now; } }
         boolean stop = state.park.brake() || state.park.obstacle();
         if (parkPhase != null && (stop && !parkStop || state.park.phase() != parkPhase)) beep(stop);
         if (state.park.phase() != parkPhase) Log.i("Mosaic", "park " + state.park.phase() + " " + state.park.distance() + " m, " + kmh + " km/h");
@@ -351,7 +356,7 @@ public final class MosaicView extends FrameLayout {
                 }
                 @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
                     if (state.park != null) {
-                        if (state.grip != ParkPanel.Grip.NONE) state.park.place(chrome.parkDrag(state, state.grip, -dx, -dy));
+                        if (state.grip != ParkPanel.Grip.NONE) controller.parkMoved(chrome.parkDrag(state, state.grip, -dx, -dy));
                         invalidate();
                     } else if (state.editing && state.choosing < 0 && pressed >= 0 && a != null
                             && Math.hypot(b.getX() - a.getX(), b.getY() - a.getY()) > 24 * getHeight() / 640f) {
@@ -367,6 +372,7 @@ public final class MosaicView extends FrameLayout {
             pinch.onTouchEvent(e);
             gestures.onTouchEvent(e);
             int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) state.grip = ParkPanel.Grip.NONE;
             if (state.dragging >= 0 && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
                 int from = state.dragging;
                 state.dragging = -1;

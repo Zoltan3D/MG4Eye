@@ -1,5 +1,6 @@
 package com.drivehub.kamera.mosaic;
 
+import com.drivehub.kamera.park.LineFinder;
 import com.drivehub.kamera.park.ParkAssist;
 import com.drivehub.kamera.park.ParkSpot;
 import com.drivehub.kamera.steering.SteeringModel;
@@ -9,19 +10,26 @@ public final class MosaicController {
     /** Small text store; the car uses the app preferences. */
     public interface Store { String get(String key); void put(String key, String value); }
 
-    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PANELS = "mosaicTightParking";
+    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PANELS = "mosaicTightParking", KEY_PARKED = "mosaicParkedKerb";
     private static final int UNKNOWN = 0, P = 1, R = 2, N = 3;
     public final MosaicState state = new MosaicState();
     private final Store store;
     private boolean kerb, left, right;
     private int gear = UNKNOWN;
     /** Last indicator used: usually the side of the space. */
-    private boolean lastLeft;
+    /** In P since the last real drive, and the way out not offered yet. */
+    private boolean stoodStill, offered;
+    /** Side of the kerb when the help parked the car, or empty. */
+    private String parkedKerb;
+    private String outSensors = "";
+    private boolean lastLeft, settled = true, stubborn;
     private final ParkAssist park = new ParkAssist(new SteeringModel().maxCurvaturePerMm() * 1000);
 
     public MosaicController(Store store) {
         this.store = store;
         state.panels = "on".equals(store.get(KEY_PANELS));
+        String kerbSide = store.get(KEY_PARKED);
+        parkedKerb = kerbSide == null ? "" : kerbSide;
         load(MosaicScene.MANUAL);
     }
 
@@ -36,6 +44,7 @@ public final class MosaicController {
         state.canEdit = !reversing && still && (gear == P || gear == N && kmh >= 0);
         if (state.editing && !state.canEdit) { leaveEditing(); changed = true; }
         if (reversing && changed) { state.zoomed = -1; }
+        changed |= leaving(kmh, still);
         return refresh() | changed;
     }
 
@@ -44,27 +53,79 @@ public final class MosaicController {
     public boolean toggleKerb() { kerb = !kerb; state.zoomed = -1; return refresh(); }
 
     // ---- parking help ----
+    /** Parked at the kerb and the indicator points to the road: show the way out without a single tap. */
+    private boolean leaving(float kmh, boolean still) {
+        if (gear == P) { if (!stoodStill) offered = false; stoodStill = true; }
+        if (kmh > 8) { stoodStill = false; if (!parkedKerb.isEmpty()) remember(""); }
+        if (!stoodStill || !still || offered || state.park != null || state.editing || left == right) return false;
+        // Indicating left means that the kerb is on the right.
+        boolean kerbRight = left;
+        boolean close = metres(state.frontCm) > 0 || metres(state.rearCm) > 0;
+        if (!close && !parkedKerb.equals(kerbRight ? "right" : "left")) return false;
+        offered = true;
+        state.park = park;
+        state.zoomed = -1; state.onLines = false; settled = true;
+        park.begin(true, kerbRight);
+        measureOut();
+        return true;
+    }
+    /** The background service saw the car standing in P before this screen existed. */
+    public void cameFromP() { stoodStill = true; offered = false; }
+    private void measureOut() {
+        outSensors = state.frontCm + "/" + state.rearCm;
+        park.place(ParkSpot.around(park.spot().right, metres(state.frontCm), metres(state.rearCm)));
+    }
+    private void remember(String kerbSide) { parkedKerb = kerbSide; store.put(KEY_PARKED, kerbSide); }
+
     public void togglePark() {
         state.zoomed = -1;
         leaveEditing();
         if (state.park != null) { state.park = null; return; }
         state.park = park;
+        state.onLines = false; settled = true;
         park.begin(true, !lastLeft);
     }
     /** @param signedKmh negative in reverse, NaN when unknown @param curvaturePerMm positive right, NaN when unknown */
     public void drive(double signedKmh, double curvaturePerMm, double seconds) {
-        if (state.park != null) park.update(signedKmh, curvaturePerMm * 1000, state.rearCm, state.frontCm, seconds);
+        if (state.park == null) return;
+        // Sensors often wake up only when the car leaves P: follow them until the driver sets the ends by hand.
+        if (park.phase() == ParkAssist.Phase.PLACE && park.spot().leaving && !outSensors.isEmpty() && !outSensors.equals(state.frontCm + "/" + state.rearCm)) measureOut();
+        ParkAssist.Phase before = park.phase();
+        park.update(signedKmh, curvaturePerMm * 1000, state.rearCm, state.frontCm, seconds);
+        if (park.phase() != before && park.phase() == ParkAssist.Phase.DONE && park.spot().parallel) remember(park.spot().right ? "right" : "left");
     }
     /** Kerb, bay, getting out, and round again. */
     public void parkKind() {
         ParkSpot s = park.spot();
+        state.onLines = false; settled = true;
         if (s.leaving) park.begin(true, s.right);
         else if (s.parallel) park.begin(false, s.right);
-        else { park.begin(true, s.right); park.place(ParkSpot.around(s.right, metres(state.frontCm), metres(state.rearCm))); }
+        else { park.begin(true, s.right); measureOut(); }
+    }
+    /** The finger moves the space; lines are looked for once it lets go. */
+    public void parkMoved(ParkSpot spot) {
+        // Moved again right after it jumped onto a line: the driver knows better.
+        if (state.onLines) stubborn = true;
+        outSensors = "";
+        park.place(spot); state.onLines = false; settled = false;
+    }
+    /** What the line finder should look at now, or null. */
+    public LineFinder.Request wantLines() {
+        if (state.park == null || state.grip != ParkPanel.Grip.NONE || park.spot().leaving) return null;
+        if (park.guiding()) return state.onLines ? new LineFinder.Request(park.spot(), true) : null;
+        if (park.phase() != ParkAssist.Phase.PLACE || settled) return null;
+        settled = true;
+        if (stubborn) { stubborn = false; return null; }
+        return new LineFinder.Request(park.spot(), false);
+    }
+    public void lines(LineFinder.Result found) {
+        if (state.park == null || found.spot == null || state.grip != ParkPanel.Grip.NONE) return;
+        if (found.request.follow()) park.correct(found.request.guess(), found.spot, 0.35);
+        else if (park.phase() == ParkAssist.Phase.PLACE && settled) { park.place(found.spot); state.onLines = true; }
     }
     private static double metres(int cm) { return cm > 0 && cm < 150 ? cm / 100.0 : -1; }
     public void parkSide() {
-        park.place(park.spot().otherSide());
+        park.place(park.spot().otherSide()); state.onLines = false;
     }
     /** The one big button: start, or point at the space again. */
     public void parkGo() { if (park.phase() == ParkAssist.Phase.PLACE) park.confirm(); else park.cancel(); }

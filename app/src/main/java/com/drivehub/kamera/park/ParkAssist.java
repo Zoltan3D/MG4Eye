@@ -33,7 +33,7 @@ public final class ParkAssist {
     private ParkSpot spot = ParkSpot.suggest(true, true);
     /** Rear axle since the space was placed: metres forward and right, heading to the right. */
     private double x, y, heading, curvature, kmh;
-    private double distance, start, hold = 1;
+    private double distance, start, hold = 1, idle;
     private int rearCm = -1;
     /** Angle left when a short space has to be finished by driving forwards; 0 when reversing is enough. */
     private double swing;
@@ -83,6 +83,7 @@ public final class ParkAssist {
             return;
         }
         kmh = signedKmh;
+        idle = Math.abs(signedKmh) < STOPPED_KMH ? idle + seconds : 0;
         this.curvature = curvature;
         double run = signedKmh / 3.6 * Math.max(0, Math.min(0.5, seconds)), turn = curvature * run;
         x += run * Math.cos(heading + turn / 2);
@@ -101,7 +102,25 @@ public final class ParkAssist {
     // ---- what to show ----
     public Phase phase() { return phase; }
     public Problem problem() { return problem; }
-    public ParkSpot spot() { return spot; }
+    /** The space as it lies now, seen from the car. */
+    public ParkSpot spot() {
+        double c = Math.cos(heading), s = Math.sin(heading), dx = spot.forward - x, dy = spot.side - y;
+        return spot.at(dx * c + dy * s, -dx * s + dy * c, spot.angle - heading);
+    }
+    /**
+     * Lines on the ground show where the space really is: shift the estimated position towards it. Only small steps are
+     * believed; a big difference means another line.
+     */
+    public boolean correct(ParkSpot guess, ParkSpot seen, double share) {
+        double df = seen.forward - guess.forward, ds = seen.side - guess.side, da = wrap(seen.angle - guess.angle);
+        if (!guiding() || spot.leaving || Math.hypot(df, ds) > 0.45 || Math.abs(da) > Math.toRadians(5)) return false;
+        ParkSpot now = spot();
+        double f = now.forward + share * df, s = now.side + share * ds;
+        heading = spot.angle - (now.angle + share * da);
+        x = spot.forward - f * Math.cos(heading) + s * Math.sin(heading);
+        y = spot.side - f * Math.sin(heading) - s * Math.cos(heading);
+        return true;
+    }
     public boolean guiding() { return phase != Phase.PLACE && phase != Phase.DONE && phase != Phase.FREE && phase != Phase.LOST; }
     /** Metres left in this step: positive forwards, negative backwards. */
     public double distance() { return distance; }
@@ -141,7 +160,7 @@ public final class ParkAssist {
     public boolean obstacle() {
         if (!guiding() || !moving() || shuffling()) return false;
         // In a tight space the plan itself goes closer; there the sensors end each move, see room().
-        double limit = moves > 2 ? 18 : SENSOR_STOP_CM;
+        double limit = moves > 2 || phase == Phase.ARC_OUT || phase == Phase.FINISH ? 18 : SENSOR_STOP_CM;
         return distance < 0 && rearCm > 0 && rearCm < limit || frontCm > 0 && frontCm < 15;
     }
     private boolean shuffling() { return phase == Phase.OUT_FORWARD || phase == Phase.OUT_BACK || phase == Phase.ARC_FORWARD || phase == Phase.ARC_BACK; }
@@ -439,12 +458,15 @@ public final class ParkAssist {
 
     // ---- guidance ----
     private boolean wheelAt(double wanted) { return wanted == 0 ? Math.abs(wheel()) < STRAIGHT : wheel() * Math.signum(wanted) > Math.abs(wanted) - 0.13; }
-    private void go(Phase next) { hold = 1; phase = next; start = 0; distance = 0; }
+    private void go(Phase next) { hold = 1; idle = 0; phase = next; start = 0; distance = 0; }
     private void next(Phase next) { if (++shuffles > 2 * MAX_MOVES) { phase = Phase.LOST; return; } go(next); }
     private void left(double metres) { distance = metres; start = Math.max(start, Math.abs(metres)); }
 
     /** Close enough once stopped; while still rolling, only at the point itself. */
     private static boolean reached(double metres, boolean stopped) { return metres < (stopped ? NEAR : 0.02); }
+
+    /** End of a move inside the space: at the gap, or standing a hand's width before it because the driver is careful. */
+    private boolean ended(double metres) { return metres < 0.05 || metres < 0.13 && idle > 0.8; }
 
     private void step() {
         boolean stopped = Math.abs(kmh) < STOPPED_KMH;
@@ -491,9 +513,12 @@ public final class ParkAssist {
                     break;
                 case ARC_OUT: {
                     double metres = real * (q[2] - swing);
-                    if (moves > 2) metres = Math.min(metres, room(false));
+                    // The space may be shorter than the driver thought: the sensor then ends this move and the car goes on in steps.
+                    boolean wall = rearCm > 0 && rearCm < 100 && room(false) < metres;
+                    if (moves > 2 || wall) metres = Math.min(metres, room(false));
                     left(-Math.max(0, metres));
-                    if (swing > 0 ? reached(metres, stopped) : metres < 0.15) go(swing > 0 ? Phase.STEER_FORWARD : Phase.STEER_FINISH);
+                    if (wall && q[2] > Math.toRadians(4)) { left(-Math.max(0, metres)); if (ended(metres)) { moves = Math.max(moves, 3); go(Phase.STEER_FORWARD); } }
+                    else if (swing > 0 ? reached(metres, stopped) : metres < 0.15) go(swing > 0 ? Phase.STEER_FORWARD : Phase.STEER_FINISH);
                     break;
                 }
                 case STEER_FORWARD:
@@ -509,7 +534,7 @@ public final class ParkAssist {
                     double turn = real * Math.max(0, q[2]), metres = Math.min(turn, Math.max(0, room(ahead)));
                     left(ahead ? metres : -metres);
                     if (q[2] < Math.toRadians(2)) go(Phase.STEER_FINISH);
-                    else if (metres < 0.05) {
+                    else if (ended(metres)) {
                         if (++shuffles > 2 * MAX_MOVES) { phase = Phase.LOST; return; }
                         go(ahead ? Phase.STEER_BACK : Phase.STEER_FORWARD);
                     }
@@ -527,12 +552,12 @@ public final class ParkAssist {
                     if (out >= 0) lastMove = true;
                     if (lastMove && out < 0 && frontCm > 0 && frontCm < 25) lastMove = false;
                     left(lastMove ? Math.max(0.1, out) : Math.max(0, room(true)));
-                    if (!lastMove && distance < 0.05) next(Phase.OUT_STEER_BACK);
+                    if (!lastMove && ended(distance)) next(Phase.OUT_STEER_BACK);
                     break;
                 }
                 case OUT_BACK:
                     left(-Math.max(0, room(false)));
-                    if (-distance < 0.05) next(Phase.OUT_STEER_FORWARD);
+                    if (ended(-distance)) next(Phase.OUT_STEER_FORWARD);
                     break;
                 case STEER_FINISH:
                     distance = 0;
@@ -541,6 +566,8 @@ public final class ParkAssist {
                 case FINISH: {
                     // Centre between both cars at the kerb; to the back of a bay.
                     double metres = (spot.parallel ? spot.length / 2 - REAR_GAP - LENGTH / 2 : 0) - q[0];
+                    if (metres > 0 && frontCm > 0) metres = Math.max(0, Math.min(metres, room(true)));
+                    if (metres < 0 && rearCm > 0) metres = Math.min(0, Math.max(metres, -room(false)));
                     left(metres);
                     if (Math.abs(metres) < 0.15 && stopped) go(Phase.DONE);
                     break;

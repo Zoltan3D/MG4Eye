@@ -1,0 +1,174 @@
+package com.drivehub.kamera.park;
+
+import com.drivehub.kamera.rivela.Bowl;
+import com.drivehub.kamera.rivela.CarFrame;
+import com.drivehub.kamera.rivela.FisheyeCamera;
+import com.drivehub.kamera.steering.VehicleGeometry;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+
+/**
+ * Finds painted parking lines close to where the driver put the frame. It never proposes a space of its own: with worn
+ * paint, rain or paving it simply finds nothing and the frame stays where it is. One thread.
+ */
+public final class LineFinder {
+    /** Where to look: a space in the car's present frame. */
+    public static final class Request {
+        final ParkSpot guess;
+        /** Following a space already found: search close by only. */
+        final boolean follow;
+        public Request(ParkSpot guess, boolean follow) { this.guess = guess; this.follow = follow; }
+        public ParkSpot guess() { return guess; }
+        public boolean follow() { return follow; }
+    }
+    /** The same space, moved onto the lines. */
+    public static final class Result {
+        public final Request request;
+        /** Null when no convincing line was found. */
+        public final ParkSpot spot;
+        /** Which lines were seen: along the space, and across its ends. */
+        public final boolean sides, ends;
+        Result(Request request, ParkSpot spot, boolean sides, boolean ends) { this.request = request; this.spot = spot; this.sides = sides; this.ends = ends; }
+    }
+
+    private static final double CELL = 0.05, AHEAD = 6.2, BEHIND = 9.4, BESIDE = 7.6;
+    private static final int ROWS = (int) ((AHEAD + BEHIND) / CELL), COLS = (int) (2 * BESIDE / CELL);
+    /** Paint is about 10 cm wide: brighter than the ground 14 cm away on both sides. */
+    private static final double REACH = 0.14;
+    private static final int CONTRAST = 15;
+    private static final double SURE = 0.55, SEEN = 0.45;
+    private final int[] source = new int[ROWS * COLS];
+    private final int[][] cells = new int[4][];
+    private final short[] luma = new short[ROWS * COLS];
+    private Request request;
+    private int missing;
+
+    public LineFinder(FisheyeCamera[] cameras, CarFrame car) {
+        double[] p = new double[3];
+        double axle = VehicleGeometry.MG4.rearAxleY(car.centerY);
+        int[] n = new int[4];
+        int[][] list = new int[4][ROWS * COLS];
+        Arrays.fill(luma, (short) -1);
+        for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) {
+            double x = car.centerX + (c * CELL - BESIDE) * 1000, y = axle - (AHEAD - r * CELL) * 1000;
+            if (Math.abs(x - car.centerX) < car.width / 2 + 60 && Math.abs(y - car.centerY) < car.length / 2 + 80) continue;
+            double[] own = Bowl.preference(car, x, y, car.front(), car.rear(), car.width / 2);
+            int best = 0;
+            for (int k = 1; k < 4; k++) if (own[k] > own[best]) best = k;
+            cameras[best].projectWorld(x, y, 0, p);
+            if (cameras[best].validity(p, 86) < 1) continue;
+            int u = (int) Math.max(0, Math.min(719, Math.round(p[0]))), v = (int) Math.max(0, Math.min(479, Math.round(p[1])));
+            source[r * COLS + c] = (v * 720 + u) * 2 + 1; // UYVY: luma is the odd byte
+            list[best][n[best]++] = r * COLS + c;
+        }
+        for (int k = 0; k < 4; k++) cells[k] = Arrays.copyOf(list[k], n[k]);
+    }
+
+    public void start(Request wanted) { request = wanted; missing = wanted == null ? 0 : 15; }
+    public boolean wants(int camera) { return (missing >> camera & 1) != 0; }
+    public void sample(int camera, ByteBuffer uyvy) {
+        if (!wants(camera)) return;
+        for (int cell : cells[camera]) luma[cell] = (short) (uyvy.get(source[cell]) & 255);
+        missing &= ~(1 << camera);
+    }
+    /** @return null while pictures are still missing, or without a request */
+    public Result finish() {
+        if (request == null || missing != 0) return null;
+        Result found = request.guess.parallel ? kerb(request) : bay(request);
+        request = null;
+        return found;
+    }
+
+    private int at(double forward, double side) {
+        int r = (int) Math.round((AHEAD - forward) / CELL), c = (int) Math.round((side + BESIDE) / CELL);
+        return r < 0 || c < 0 || r >= ROWS || c >= COLS ? -1 : luma[r * COLS + c];
+    }
+    /** 1 on paint, 0 on plain ground, -1 where nothing can be seen; (nf, ns) points across the line. */
+    private int paint(double f, double s, double nf, double ns) {
+        int here = at(f, s), a = at(f + nf * REACH, s + ns * REACH), b = at(f - nf * REACH, s - ns * REACH);
+        if (here < 0 || a < 0 || b < 0) return -1;
+        return here - Math.max(a, b) > CONTRAST ? 1 : 0;
+    }
+
+    /** A straight piece in the axes of the space: along it from a to b at the given distance across, or the other way round. */
+    private final class Axes {
+        final double f, s, c, n;
+        Axes(ParkSpot g, double turn) { f = g.forward; s = g.side; c = Math.cos(g.heading() + turn); n = Math.sin(g.heading() + turn); }
+        /** Share of the visible part that is painted; 0 when too little can be seen. */
+        double lengthwise(double across, double from, double to) { return share(from, across, to, across, -n, c); }
+        double crosswise(double along, double from, double to) { return share(along, from, along, to, c, n); }
+        private double share(double a0, double b0, double a1, double b1, double nf, double ns) {
+            int steps = (int) Math.max(8, Math.hypot(a1 - a0, b1 - b0) / 0.08), seen = 0, on = 0;
+            for (int i = 0; i <= steps; i++) {
+                double a = a0 + (a1 - a0) * i / steps, b = b0 + (b1 - b0) * i / steps;
+                int p = paint(f + a * c - b * n, s + a * n + b * c, nf, ns);
+                if (p >= 0) { seen++; on += p; }
+            }
+            return seen < SEEN * (steps + 1) ? 0 : on / (double) seen;
+        }
+    }
+
+    /** Line between the road and the space, then the marks at both ends. */
+    private Result kerb(Request q) {
+        ParkSpot g = q.guess;
+        double road = g.right ? -1 : 1, half = g.length / 2, reach = q.follow ? 0.35 : 0.7, turnMax = q.follow ? 4 : 9;
+        double best = 0, turn = 0, across = 0;
+        for (double t = -turnMax; t <= turnMax; t += 0.5) {
+            Axes x = new Axes(g, Math.toRadians(t));
+            for (double o = -reach; o <= reach; o += 0.04) {
+                // The nearest of two equal lines wins.
+                double v = x.lengthwise(road * ParkSpot.WIDTH / 2 + o, -half - 0.6, half + 0.6) - 0.06 * Math.abs(o) - 0.004 * Math.abs(t);
+                if (v > best) { best = v; turn = Math.toRadians(t); across = o; }
+            }
+        }
+        boolean side = best > SURE;
+        if (!side) { turn = 0; across = 0; }
+        Axes x = new Axes(g, turn);
+        double line = road * ParkSpot.WIDTH / 2 + across, inner = line - road * 1.1, outer = line - road * 0.15;
+        double[] front = end(x, half, reach, inner, outer), rear = end(x, -half, reach, inner, outer);
+        if (!side && front[0] < SURE && rear[0] < SURE) return new Result(q, null, false, false);
+        double head = front[0] > SURE ? front[1] : rear[0] > SURE && q.follow ? rear[1] + g.length : half, tail = rear[0] > SURE ? rear[1] : front[0] > SURE && q.follow ? front[1] - g.length : -half;
+        double mid = (head + tail) / 2;
+        return new Result(q, new ParkSpot(true, g.right, g.forward + mid * x.c - across * x.n, g.side + mid * x.n + across * x.c, head - tail).turned(g.angle + turn),
+                side, front[0] > SURE || rear[0] > SURE);
+    }
+    private double[] end(Axes x, double around, double reach, double inner, double outer) {
+        double best = 0, at = around;
+        for (double o = -reach; o <= reach; o += 0.04) {
+            double v = x.crosswise(around + o, inner, outer) - 0.06 * Math.abs(o);
+            if (v > best) { best = v; at = around + o; }
+        }
+        return new double[]{best, at};
+    }
+
+    /** Two long parallel lines, then the place where they begin. */
+    private Result bay(Request q) {
+        ParkSpot g = q.guess;
+        double half = g.length / 2, reach = q.follow ? 0.35 : 0.8, turnMax = q.follow ? 4 : 9, best = 0, turn = 0, across = 0, wide = 0;
+        int n = (int) ((1.45 + reach) / 0.04);
+        double[] profile = new double[2 * n + 1];
+        for (double t = -turnMax; t <= turnMax; t += 0.5) {
+            Axes x = new Axes(g, Math.toRadians(t));
+            // The mouth of the bay is what the cameras see best.
+            for (int i = 0; i <= 2 * n; i++) profile[i] = x.lengthwise((i - n) * 0.04, half - 2.6, half - 0.3);
+            for (int a = 0; a <= 2 * n; a++) for (int b = a + 55; b <= Math.min(2 * n, a + 72); b++) {
+                double o = (a + b - 2 * n) * 0.02;
+                if (Math.abs(o) > reach) continue;
+                double v = Math.min(profile[a], profile[b]) - 0.06 * Math.abs(o) - 0.004 * Math.abs(t);
+                if (v > best) { best = v; turn = Math.toRadians(t); across = o; wide = (b - a) * 0.04; }
+            }
+        }
+        if (best < SURE) return new Result(q, null, false, false);
+        Axes x = new Axes(g, turn);
+        double start = 0, top = 0;
+        for (double o = -reach; o <= reach; o += 0.04) {
+            double v = 0;
+            for (int s = -1; s <= 1; s += 2) v += x.lengthwise(across + s * wide / 2, half + o - 0.8, half + o) - x.lengthwise(across + s * wide / 2, half + o + 0.1, half + o + 0.9);
+            v -= 0.1 * Math.abs(o);
+            if (v > top) { top = v; start = o; }
+        }
+        boolean mouth = top > 1.1;
+        if (!mouth) start = 0;
+        return new Result(q, new ParkSpot(false, g.right, g.forward + start * x.c - across * x.n, g.side + start * x.n + across * x.c, g.length).turned(g.angle + turn), true, mouth);
+    }
+}
