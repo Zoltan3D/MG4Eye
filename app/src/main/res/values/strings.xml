@@ -431,4 +431,13 @@
     <string name="settings_dev_reverse_companion">Reverse companion</string>
     <string name="settings_dev_reverse_companion_enabled">Show PDC above the OEM rear view</string>
     <string name="settings_dev_reverse_companion_hint">In R with Allow OEM on, draws this app\'s front and rear PDC readings in the top-left corner above the stock rear view, without taking the cameras. Touches pass through to the OEM screen. For testing new parking features next to the stock view.</string>
+    <string name="settings_backup_title">Settings backup</string>
+    <string name="settings_backup_hint">Saved by itself on the USB stick: settings, screens and learned manoeuvres. The last ten versions are kept.</string>
+    <string name="settings_backup_save">Save now</string>
+    <string name="settings_backup_restore">Restore</string>
+    <string name="settings_storage_internal_title">Write to the built-in memory?</string>
+    <string name="settings_storage_auto_message">Without a stick, MG4Eye would then film to the head unit\'s own memory. It wears out from constant writing and cannot be replaced.</string>
+    <string name="settings_storage_internal_message">MG4Eye would then film to the head unit\'s own memory. It wears out from constant writing and cannot be replaced.</string>
+    <string name="settings_storage_internal_accept">I understand, allow</string>
+    <string name="settings_storage_internal_refuse">Stay on USB</string>
 </resources>

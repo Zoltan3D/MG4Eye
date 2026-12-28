@@ -15,6 +15,7 @@ final class GroundMemory {
     private final int[] texture = new int[1], buffer = new int[1];
     private double x, y, heading;
     private boolean blank = true;
+    private double since, wait;
 
     GroundMemory() {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE5);
@@ -36,12 +37,20 @@ final class GroundMemory {
     /** @return false when driving too fast to remember anything useful */
     boolean move(double kmh, double curvaturePerMm, double seconds) {
         if (Math.abs(kmh) > FASTEST_KMH) { blank = true; return false; }
+        since += Math.abs(kmh / 3.6 * 1000 * seconds); wait += seconds;
         double run = kmh / 3.6 * 1000 * seconds, turn = (Double.isFinite(curvaturePerMm) ? curvaturePerMm : 0) * run;
         // Around the rear axle, forwards is -y of the car frame; heading grows to the right.
         double a = heading + turn / 2;
         x += run * Math.sin(a); y -= run * Math.cos(a); heading += turn;
         // Keeps the numbers small without moving the map.
         x -= Math.floor(x / SPAN_MM) * SPAN_MM; y -= Math.floor(y / SPAN_MM) * SPAN_MM;
+        return true;
+    }
+
+    /** A standing car learns nothing new: spares the graphics unit. */
+    boolean due() {
+        if (!blank && since < 30 && wait < 0.5) return false;
+        since = wait = 0;
         return true;
     }
 

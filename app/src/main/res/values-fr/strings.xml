@@ -352,4 +352,13 @@
     <string name="settings_dev_reverse_companion">Compagnon de marche arrière</string>
     <string name="settings_dev_reverse_companion_enabled">Afficher les PDC au-dessus de la vue arrière OEM</string>
     <string name="settings_dev_reverse_companion_hint">En R avec la caméra OEM autorisée, affiche en haut à gauche, par-dessus la vue arrière d\'origine, les radars avant et arrière lus par cette app, sans prendre les caméras. Les appuis passent à l\'écran OEM. Pour tester les nouvelles fonctions de stationnement à côté de la vue d\'origine.</string>
+    <string name="settings_backup_title">Sauvegarde des réglages</string>
+    <string name="settings_backup_hint">Automatique, sur la clé USB : réglages, écrans et manœuvres apprises. Les dix dernières versions sont gardées.</string>
+    <string name="settings_backup_save">Sauvegarder maintenant</string>
+    <string name="settings_backup_restore">Restaurer</string>
+    <string name="settings_storage_internal_title">Écrire dans la mémoire interne ?</string>
+    <string name="settings_storage_auto_message">Sans clé USB, MG4Eye filmera alors dans la mémoire de l’autoradio. Elle s’use à force d’écrire et ne se remplace pas.</string>
+    <string name="settings_storage_internal_message">MG4Eye filmera alors dans la mémoire de l’autoradio. Elle s’use à force d’écrire et ne se remplace pas.</string>
+    <string name="settings_storage_internal_accept">J’ai compris, autoriser</string>
+    <string name="settings_storage_internal_refuse">Rester sur USB</string>
 </resources>

@@ -36,6 +36,12 @@ Pas encore essayée dans une vraie voiture.
 
 Rien de tout ça n'a encore tourné dans une vraie voiture. Filmer la voie publique est encadré par la loi.
 
+## Sauvegarde des réglages
+
+Vidéos et réglages vont **sur la clé USB uniquement**. La mémoire interne de l'autoradio s'use et ne se remplace pas : elle
+n'est utilisée que si le conducteur l'autorise, après un avertissement. Les réglages sont sauvegardés dès que quelque
+chose change ; après une réinstallation, l'app propose de tout reprendre depuis la clé.
+
 ## Essayer sans voiture
 
 `tools/simulator/build.sh` produit une page web : une petite ville, une MG4 au clavier et l'écran de l'app en direct. Le code Java de l'app y est traduit automatiquement, ce n'est pas une copie. `tools/mosaic_sim/run.sh` produit des captures fixes (à lancer en premier).

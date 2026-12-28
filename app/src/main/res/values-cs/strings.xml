@@ -430,4 +430,13 @@
     <string name="settings_dev_reverse_companion">Doprovod při couvání</string>
     <string name="settings_dev_reverse_companion_enabled">Zobrazit PDC nad zadním pohledem OEM</string>
     <string name="settings_dev_reverse_companion_hint">V R s povolenou kamerou OEM zobrazí vlevo nahoře nad původním zadním pohledem přední a zadní hodnoty PDC čtené touto aplikací, bez převzetí kamer. Dotyky procházejí na obrazovku OEM. Pro testování nových parkovacích funkcí vedle původního pohledu.</string>
+    <string name="settings_backup_title">Záloha nastavení</string>
+    <string name="settings_backup_hint">Automaticky na USB disku: nastavení, obrazovky a naučené manévry. Uchovává se posledních deset verzí.</string>
+    <string name="settings_backup_save">Zálohovat nyní</string>
+    <string name="settings_backup_restore">Obnovit</string>
+    <string name="settings_storage_internal_title">Zapisovat do vnitřní paměti?</string>
+    <string name="settings_storage_auto_message">Bez USB disku bude MG4Eye natáčet do paměti autorádia. Ta se neustálým zápisem opotřebovává a nelze ji vyměnit.</string>
+    <string name="settings_storage_internal_message">MG4Eye pak bude natáčet do paměti autorádia. Ta se neustálým zápisem opotřebovává a nelze ji vyměnit.</string>
+    <string name="settings_storage_internal_accept">Rozumím, povolit</string>
+    <string name="settings_storage_internal_refuse">Zůstat u USB</string>
 </resources>

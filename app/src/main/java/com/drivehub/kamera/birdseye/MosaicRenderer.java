@@ -321,7 +321,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         try {
             if (memory == null) memory = new GroundMemory();
             boolean slow = memory.move(kmh, steering.angles().curvaturePerMm, seconds);
-            if (!slow || recent != 15) return;
+            if (!slow || recent != 15 || !memory.due()) return;
             flatGround = ground(around.flat, flatGround);
             RivelaScene scene = around.scene;
             // The first rings of the ground mesh: about a metre around the body.

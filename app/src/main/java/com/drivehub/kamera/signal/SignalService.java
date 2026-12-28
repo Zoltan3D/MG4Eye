@@ -526,6 +526,7 @@ public class SignalService extends Service {
     public void onCreate() {
         super.onCreate();
         sInstance = this;
+        mainHandler.postDelayed(usbCheck, 20_000);
         shortcuts = new OemShortcutController(this, mainHandler, this::readForegroundActivity);
         trailerRuntime=new com.drivehub.kamera.tow.TrailerRuntime(this);
         reverseForeground=new ReverseForegroundController(this,mainHandler,
@@ -1152,6 +1153,23 @@ public class SignalService extends Service {
         finally { CameraHandoffController.demand("signal-policy", false); }
     }
 
+    /** The stick is often ready long after the head unit has started, or plugged in later: the dashcam then begins by itself. */
+    private final Runnable usbCheck = new Runnable() {
+        @Override public void run() {
+            mainHandler.postDelayed(this, 20_000);
+            if (!RecordingService.waitsForUsb(SignalService.this)) return;
+            new Thread(() -> {
+                boolean there;
+                try { there = com.drivehub.kamera.dashcam.DashcamStorageManager.usbPresent(SignalService.this); }
+                catch (RuntimeException notYet) { return; }
+                if (there) mainHandler.post(() -> {
+                    try { if (RecordingService.waitsForUsb(SignalService.this)) RecordingService.startIfDashcamEnabled(SignalService.this); }
+                    catch (RuntimeException refused) { Log.w(TAG, "Dashcam not started", refused); }
+                });
+            }, "UsbCheck").start();
+        }
+    };
+
     /** In P since the last real drive: the next indicator means leaving the space. */
     private boolean parkedSinceDrive;
     private static volatile boolean leaving;
@@ -1538,6 +1556,7 @@ public class SignalService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        mainHandler.removeCallbacks(usbCheck);
         shortcuts.close();
         if(trailerRuntime!=null){trailerRuntime.close();trailerRuntime=null;}
         if (ambientBrightness != null) ambientBrightness.close();

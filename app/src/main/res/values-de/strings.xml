@@ -429,4 +429,13 @@
     <string name="settings_dev_reverse_companion">Rückfahr-Begleiter</string>
     <string name="settings_dev_reverse_companion_enabled">PDC über der OEM-Rückansicht anzeigen</string>
     <string name="settings_dev_reverse_companion_hint">In R mit erlaubter OEM-Kamera zeigt diese App ihre PDC-Werte vorne und hinten oben links über der Original-Rückansicht an, ohne die Kameras zu übernehmen. Berührungen gehen an den OEM-Bildschirm. Zum Testen neuer Parkfunktionen neben der Originalansicht.</string>
+    <string name="settings_backup_title">Einstellungen sichern</string>
+    <string name="settings_backup_hint">Automatisch auf dem USB-Stick: Einstellungen, Ansichten und gelernte Manöver. Die letzten zehn Stände bleiben erhalten.</string>
+    <string name="settings_backup_save">Jetzt sichern</string>
+    <string name="settings_backup_restore">Wiederherstellen</string>
+    <string name="settings_storage_internal_title">In den internen Speicher schreiben?</string>
+    <string name="settings_storage_auto_message">Ohne USB-Stick filmt MG4Eye dann in den Speicher des Autoradios. Er nutzt sich durch ständiges Schreiben ab und lässt sich nicht ersetzen.</string>
+    <string name="settings_storage_internal_message">MG4Eye filmt dann in den Speicher des Autoradios. Er nutzt sich durch ständiges Schreiben ab und lässt sich nicht ersetzen.</string>
+    <string name="settings_storage_internal_accept">Verstanden, erlauben</string>
+    <string name="settings_storage_internal_refuse">Bei USB bleiben</string>
 </resources>

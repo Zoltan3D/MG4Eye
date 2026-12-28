@@ -435,6 +435,26 @@ public final class DashcamSettingsController {
         }
     }
 
+    /** Writing to the built-in memory needs a clear yes. */
+    private void chooseTarget(SharedPreferences prefs, StorageViews views, com.drivehub.kamera.settings.SegmentedControl group, int target) {
+        int before = DashcamStorageManager.getStorageTarget(prefs);
+        if (target == before) return;
+        if (target == DashcamStorageManager.TARGET_USB_ONLY) { applyTarget(prefs, views, target); return; }
+        new android.app.AlertDialog.Builder(activity)
+                .setTitle(R.string.settings_storage_internal_title)
+                .setMessage(target == DashcamStorageManager.TARGET_AUTO ? R.string.settings_storage_auto_message : R.string.settings_storage_internal_message)
+                .setPositiveButton(R.string.settings_storage_internal_accept, (d, w) -> applyTarget(prefs, views, target))
+                .setNegativeButton(R.string.settings_storage_internal_refuse, (d, w) -> group.check(group.getChildAt(before).getId()))
+                .setOnCancelListener(d -> group.check(group.getChildAt(before).getId()))
+                .show();
+    }
+    private void applyTarget(SharedPreferences prefs, StorageViews views, int target) {
+        DashcamStorageManager.setStorageTarget(prefs, target);
+        refreshStorageStatus(prefs, views);
+        // The recorder ends when it finds no usable place: a new choice wakes it up again.
+        if (prefs.getBoolean(KEY_ENABLED, false) && !RecordingService.isRunning()) RecordingService.startIfDashcamEnabled(activity);
+    }
+
     // Wires storage target, USB limits, and eject button. Null-safe — pass null to skip the whole section.
     private void bindStorageGroup(SharedPreferences prefs, StorageViews views) {
         if (views == null) {
@@ -449,15 +469,7 @@ public final class DashcamSettingsController {
                 if (!isChecked) return;
                 for (int i = 0; i < g.getChildCount(); i++) {
                     if (g.getChildAt(i).getId() == checkedId) {
-                        DashcamStorageManager.setStorageTarget(prefs, i);
-                        refreshStorageStatus(prefs, views);
-                        // USB-only without USB makes the recording loop end with a fatal error
-                        // and stopSelf(); the service is then gone until the user toggles the
-                        // dashcam off+on. Switching the target should be enough — kick the
-                        // service back up if it's idle while the dashcam is enabled.
-                        if (prefs.getBoolean(KEY_ENABLED, false) && !RecordingService.isRunning()) {
-                            RecordingService.startIfDashcamEnabled(activity);
-                        }
+                        chooseTarget(prefs, views, g, i);
                         break;
                     }
                 }
@@ -535,7 +547,7 @@ public final class DashcamSettingsController {
         int target = DashcamStorageManager.getStorageTarget(prefs);
         if (views.internalWarningText != null) {
             views.internalWarningText.setVisibility(
-                    target == DashcamStorageManager.TARGET_INTERNAL_ONLY ? android.view.View.VISIBLE
+                    target != DashcamStorageManager.TARGET_USB_ONLY ? android.view.View.VISIBLE
                             : android.view.View.GONE);
         }
         views.statusText.setText(R.string.settings_dashcam_storage_status_checking);

@@ -138,7 +138,10 @@ public final class MosaicView extends FrameLayout {
         else if (RecordingService.STATUS_RECORDING.equals(status)) state.rec = MosaicState.Rec.RECORDING;
         else if (RecordingService.STATUS_STARTING.equals(status)) state.rec = MosaicState.Rec.STARTING;
         else if (RecordingService.STATUS_PAUSED_OEM.equals(status)) state.rec = MosaicState.Rec.PAUSED;
-        else state.rec = MosaicState.Rec.ERROR;
+        else {
+            if (state.rec != MosaicState.Rec.ERROR && RecordingService.lacksUsb(getContext())) state.toast = state.french ? "Pas de clé USB utilisable : rien n’est filmé" : "No usable USB stick: nothing is being filmed";
+            state.rec = MosaicState.Rec.ERROR;
+        }
         overlay.invalidate();
     }
     /** @return true if Back only closed a sheet or the arranging mode */

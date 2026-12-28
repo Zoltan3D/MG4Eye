@@ -94,10 +94,14 @@ public final class DashcamStorageManager {
 
     public static int getStorageTarget(SharedPreferences prefs) {
         if (prefs == null) {
-            return TARGET_AUTO;
+            return TARGET_USB_ONLY;
         }
-        return clampTarget(prefs.getInt(KEY_STORAGE_TARGET, TARGET_AUTO));
+        // The built-in memory of the head unit cannot be replaced: it is only written after the driver agreed.
+        return clampTarget(prefs.getInt(KEY_STORAGE_TARGET, TARGET_USB_ONLY));
     }
+
+    /** Something that looks like a stick is plugged in; says nothing about whether it can be written. */
+    public static boolean usbPresent(Context context) { return !findUsbCandidates(context).isEmpty() || !findLegacyStorageCandidates(context).isEmpty(); }
 
     public static void setStorageTarget(SharedPreferences prefs, int target) {
         prefs.edit().putInt(KEY_STORAGE_TARGET, clampTarget(target)).apply();

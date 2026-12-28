@@ -631,6 +631,17 @@ public class RecordingService extends Service {
         return sServiceRunning;
     }
 
+    /** Since when the recorder has been without a usable stick, 0 when it is fine; and how often in a row. */
+    private static volatile long usbMissingAt;
+    private static volatile int usbMissingTimes;
+    private static void usbMissing() { usbMissingAt = SystemClock.elapsedRealtime(); usbMissingTimes++; }
+    /** The dashcam is switched on but has no stick to write to. */
+    public static boolean lacksUsb(Context context) { return usbMissingAt != 0 && !isRunning() && UiPrefs.getPrefs(context).getBoolean(DashcamSettingsController.KEY_ENABLED, false); }
+    /** Time for another try; a broken stick is tried less and less often. */
+    public static boolean waitsForUsb(Context context) {
+        return lacksUsb(context) && SystemClock.elapsedRealtime() - usbMissingAt > Math.min(300_000, 15_000L * usbMissingTimes);
+    }
+
     public static void startIfDashcamEnabled(Context context) {
         if (instance != null && instance.surveillanceSession != null) return;
         SharedPreferences prefs = UiPrefs.getPrefs(context);
@@ -1622,6 +1633,7 @@ public class RecordingService extends Service {
         if (res.baseDir == null) {
             DevRuntimeLog.add("RecordingService", "Storage resolve failed: " + res.usbState);
             publishStatus(STATUS_ERROR, 0, TOTAL_CAMERAS, ERROR_USB_STORAGE + ": " + res.usbState);
+            usbMissing();
             return null;
         }
         if (!ensureDirectoryExists(res.baseDir, "records base dir") || !res.baseDir.canWrite()) {
@@ -1632,6 +1644,7 @@ public class RecordingService extends Service {
         boolean hadPrevious = activeBaseDir != null;
         activeBaseDir = res.baseDir;
         activeBaseIsUsb = res.usingUsb;
+        usbMissingAt = 0; usbMissingTimes = 0;
         prefs().edit().putString("dashcamActualPath", res.baseDir.getAbsolutePath())
                 .putString("dashcamStorageDiagnostic", res.usbState.toString())
                 .putBoolean("dashcamActualUsb", res.usingUsb).apply();
@@ -1667,6 +1680,7 @@ public class RecordingService extends Service {
         if (target == DashcamStorageManager.TARGET_USB_ONLY) {
             DevRuntimeLog.add("RecordingService", "USB storage failed in USB-only mode => stopping");
             publishStatus(STATUS_ERROR, 0, TOTAL_CAMERAS, ERROR_USB_STORAGE);
+            usbMissing();
             return false;
         }
         usbRetryAfter = SystemClock.elapsedRealtime() + 60_000;

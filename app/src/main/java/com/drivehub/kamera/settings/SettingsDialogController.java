@@ -160,6 +160,8 @@ public final class SettingsDialogController {
         wireDevUnlock();
         wireOta();
 
+        dialog.findViewById(R.id.btnSettingsBackup).setOnClickListener(v -> SettingsBackup.saveNow(activity));
+        dialog.findViewById(R.id.btnSettingsRestore).setOnClickListener(v -> SettingsBackup.choose(activity));
         views.dialogClose.setOnClickListener(v -> dialog.dismiss());
         dialog.setOnDismissListener(d -> handleDismiss());
 

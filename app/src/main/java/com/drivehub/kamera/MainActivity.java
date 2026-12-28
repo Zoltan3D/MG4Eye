@@ -501,6 +501,7 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
             }
         }
         mosaic.resumeDisplay();
+        com.drivehub.kamera.settings.SettingsBackup.offer(this);
         steeringReader.start();
         towUiHandler.removeCallbacks(towUiTick);towUiHandler.post(towUiTick);
         startPreviewIfReady();
@@ -518,6 +519,7 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
         stopPreview();
         steeringReader.stop();
         mosaic.pauseDisplay();
+        com.drivehub.kamera.settings.SettingsBackup.auto(this);
         towUiHandler.removeCallbacks(towUiTick);
         super.onPause();
     }
