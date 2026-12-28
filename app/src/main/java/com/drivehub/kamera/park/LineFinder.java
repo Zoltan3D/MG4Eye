@@ -35,7 +35,7 @@ public final class LineFinder {
     private static final int ROWS = (int) ((AHEAD + BEHIND) / CELL), COLS = (int) (2 * BESIDE / CELL);
     /** Paint is about 10 cm wide: brighter than the ground 14 cm away on both sides. */
     private static final double REACH = 0.14;
-    private static final int CONTRAST = 15;
+    private static final int CONTRAST = 16;
     private static final double SURE = 0.55, SEEN = 0.45;
     private final int[] source = new int[ROWS * COLS];
     private final int[][] cells = new int[4][];
@@ -83,11 +83,13 @@ public final class LineFinder {
         int r = (int) Math.round((AHEAD - forward) / CELL), c = (int) Math.round((side + BESIDE) / CELL);
         return r < 0 || c < 0 || r >= ROWS || c >= COLS ? -1 : luma[r * COLS + c];
     }
-    /** 1 on paint, 0 on plain ground, -1 where nothing can be seen; (nf, ns) points across the line. */
-    private int paint(double f, double s, double nf, double ns) {
-        int here = at(f, s), a = at(f + nf * REACH, s + ns * REACH), b = at(f - nf * REACH, s - ns * REACH);
-        if (here < 0 || a < 0 || b < 0) return -1;
-        return here - Math.max(a, b) > CONTRAST ? 1 : 0;
+    /** 0 on plain ground up to 1 on clear paint, -1 where nothing can be seen; (nf, ns) points across the line. */
+    private double paint(double f, double s, double nf, double ns) {
+        int a = at(f + nf * REACH, s + ns * REACH), b = at(f - nf * REACH, s - ns * REACH), sum = 0;
+        if (a < 0 || b < 0) return -1;
+        // Three points across the paint: far away the picture is grainy.
+        for (int i = -1; i <= 1; i++) { int v = at(f + nf * i * 0.04, s + ns * i * 0.04); if (v < 0) return -1; sum += v; }
+        return Math.max(0, Math.min(1, (sum / 3.0 - Math.max(a, b) - 5) / CONTRAST));
     }
 
     /** A straight piece in the axes of the space: along it from a to b at the given distance across, or the other way round. */
@@ -98,13 +100,37 @@ public final class LineFinder {
         double lengthwise(double across, double from, double to) { return share(from, across, to, across, -n, c); }
         double crosswise(double along, double from, double to) { return share(along, from, along, to, c, n); }
         private double share(double a0, double b0, double a1, double b1, double nf, double ns) {
-            int steps = (int) Math.max(8, Math.hypot(a1 - a0, b1 - b0) / 0.08), seen = 0, on = 0;
+            int steps = (int) Math.max(8, Math.hypot(a1 - a0, b1 - b0) / 0.08), seen = 0;
+            double on = 0;
             for (int i = 0; i <= steps; i++) {
                 double a = a0 + (a1 - a0) * i / steps, b = b0 + (b1 - b0) * i / steps;
-                int p = paint(f + a * c - b * n, s + a * n + b * c, nf, ns);
+                double p = paint(f + a * c - b * n, s + a * n + b * c, nf, ns);
                 if (p >= 0) { seen++; on += p; }
             }
-            return seen < SEEN * (steps + 1) ? 0 : on / (double) seen;
+            return seen < SEEN * (steps + 1) ? 0 : on / seen;
+        }
+    }
+
+    /** Centre of all equally good answers: a short line fits a whole range of angles. */
+    private static final class Middle {
+        private final double[][] top = new double[4000][];
+        private int n;
+        double best;
+        void add(double v, double turn, double across) {
+            if (v < best - 0.06 || v <= 0.3) return;
+            best = Math.max(best, v);
+            if (n == top.length) prune();
+            if (n < top.length) top[n++] = new double[]{v, turn, across};
+        }
+        private void prune() { int m = 0; for (int i = 0; i < n; i++) if (top[i][0] >= best - 0.06) top[m++] = top[i]; n = m; }
+        double turn() { return mean(1); }
+        double across() { return mean(2); }
+        private double mean(int k) {
+            double sum = 0, w = 0, at = 0;
+            for (int i = 0; i < n; i++) if (top[i][0] == best) at = top[i][2];
+            // Only answers around the best one: another line further away is not averaged in.
+            for (int i = 0; i < n; i++) if (top[i][0] >= best - 0.06 && Math.abs(top[i][2] - at) < 0.2) { double g = top[i][0] - best + 0.061; sum += g * top[i][k]; w += g; }
+            return w == 0 ? 0 : sum / w;
         }
     }
 
@@ -113,14 +139,16 @@ public final class LineFinder {
         ParkSpot g = q.guess;
         double road = g.right ? -1 : 1, half = g.length / 2, reach = q.follow ? 0.35 : 0.7, turnMax = q.follow ? 4 : 9;
         double best = 0, turn = 0, across = 0;
+        Middle middle = new Middle();
         for (double t = -turnMax; t <= turnMax; t += 0.5) {
             Axes x = new Axes(g, Math.toRadians(t));
             for (double o = -reach; o <= reach; o += 0.04) {
                 // The nearest of two equal lines wins.
-                double v = x.lengthwise(road * ParkSpot.WIDTH / 2 + o, -half - 0.6, half + 0.6) - 0.06 * Math.abs(o) - 0.004 * Math.abs(t);
-                if (v > best) { best = v; turn = Math.toRadians(t); across = o; }
+                double v = x.lengthwise(road * ParkSpot.WIDTH / 2 + o, -half - 0.6, half + 0.6) - 0.06 * Math.abs(o) - 0.006 * Math.abs(t);
+                middle.add(v, t, o);
             }
         }
+        best = middle.best; turn = Math.toRadians(middle.turn()); across = middle.across();
         boolean side = best > SURE;
         if (!side) { turn = 0; across = 0; }
         Axes x = new Axes(g, turn);
@@ -147,17 +175,20 @@ public final class LineFinder {
         double half = g.length / 2, reach = q.follow ? 0.35 : 0.8, turnMax = q.follow ? 4 : 9, best = 0, turn = 0, across = 0, wide = 0;
         int n = (int) ((1.45 + reach) / 0.04);
         double[] profile = new double[2 * n + 1];
+        Middle middle = new Middle();
         for (double t = -turnMax; t <= turnMax; t += 0.5) {
             Axes x = new Axes(g, Math.toRadians(t));
-            // The mouth of the bay is what the cameras see best.
-            for (int i = 0; i <= 2 * n; i++) profile[i] = x.lengthwise((i - n) * 0.04, half - 2.6, half - 0.3);
+            // Only the mouth of the bay is in sight between two parked cars.
+            for (int i = 0; i <= 2 * n; i++) profile[i] = x.lengthwise((i - n) * 0.04, half - 1.6, half - 0.2);
             for (int a = 0; a <= 2 * n; a++) for (int b = a + 55; b <= Math.min(2 * n, a + 72); b++) {
                 double o = (a + b - 2 * n) * 0.02;
                 if (Math.abs(o) > reach) continue;
-                double v = Math.min(profile[a], profile[b]) - 0.06 * Math.abs(o) - 0.004 * Math.abs(t);
-                if (v > best) { best = v; turn = Math.toRadians(t); across = o; wide = (b - a) * 0.04; }
+                double v = Math.min(profile[a], profile[b]) - 0.06 * Math.abs(o) - 0.006 * Math.abs(t);
+                if (v > best) { best = v; wide = (b - a) * 0.04; }
+                middle.add(v, t, o);
             }
         }
+        turn = Math.toRadians(middle.turn()); across = middle.across();
         if (best < SURE) return new Result(q, null, false, false);
         Axes x = new Axes(g, turn);
         double start = 0, top = 0;
