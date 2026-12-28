@@ -1,0 +1,37 @@
+package com.drivehub.kamera.park;
+
+/**
+ * The space the driver points at, on the ground, in metres. Coordinates follow the car when it was placed: forward and
+ * right from the rear axle. The heading is the direction the parked car will face, positive to the right.
+ */
+public final class ParkSpot {
+    public static final double WIDTH = 2.0, BAY_LENGTH = 5.0, MIN_LENGTH = 4.6, MAX_LENGTH = 9;
+    public final boolean parallel, right;
+    /** Centre of the space. */
+    public final double forward, side, length;
+
+    public ParkSpot(boolean parallel, boolean right, double forward, double side, double length) {
+        this.parallel = parallel;
+        this.right = right;
+        this.forward = Math.max(-9, Math.min(6, forward));
+        this.side = side;
+        this.length = parallel ? Math.max(MIN_LENGTH, Math.min(MAX_LENGTH, length)) : BAY_LENGTH;
+    }
+
+    /** Usual situation: stopped beside the car in front of the gap, or just past the bay. */
+    public static ParkSpot suggest(boolean parallel, boolean right) {
+        double s = right ? 1 : -1;
+        return parallel ? new ParkSpot(true, right, -4.2, s * 2.6, 6.4) : new ParkSpot(false, right, -3.6, s * 5.0, BAY_LENGTH);
+    }
+
+    public ParkSpot movedTo(double forward, double side) { return new ParkSpot(parallel, side >= 0, forward, side, length); }
+    /** Move only the front or rear edge of a kerb space. */
+    public ParkSpot edgeTo(boolean front, double forward) {
+        double rear = this.forward - length / 2, head = this.forward + length / 2;
+        if (front) head = Math.max(rear + MIN_LENGTH, Math.min(rear + MAX_LENGTH, forward));
+        else rear = Math.min(head - MIN_LENGTH, Math.max(head - MAX_LENGTH, forward));
+        return new ParkSpot(parallel, right, (rear + head) / 2, side, head - rear);
+    }
+    /** Heading of the parked car: along the road, or nose out of the bay. */
+    public double heading() { return parallel ? 0 : right ? -Math.PI / 2 : Math.PI / 2; }
+}

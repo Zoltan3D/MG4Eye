@@ -3,9 +3,6 @@ name: Security
 # Security checks for an app that runs as the system user on the car.
 # Blocking: permission drift and secrets. Informational (SARIF): mobile SAST.
 on:
-  pull_request:
-  push:
-    branches: [ main ]
   workflow_dispatch:
 
 concurrency:

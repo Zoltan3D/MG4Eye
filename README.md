@@ -9,6 +9,13 @@ Application caméra 360° et dashcam pour la MG4 Electric (écran d'origine, And
 - Marche arrière : la vue s'ouvre seule, trois boutons, caméra arrière toujours grande.
 - Si l'image arrière n'arrive pas, la caméra d'origine de la voiture reprend la main (logique de 360cam).
 
+## Aide au créneau et à la bataille
+
+En D, à l'arrêt à côté de la place, touche **P** sur la barre de gauche. Glisse le cadre sur la place, puis « C'est parti » :
+l'écran donne une consigne à la fois (avancer, s'arrêter, braquer, reculer). L'app ne conduit jamais. La position est
+estimée avec la vitesse et l'angle du volant : elle dérive un peu, les capteurs et la caméra restent la référence.
+Pas encore essayée dans une vraie voiture.
+
 ## Essayer sans voiture
 
 `tools/simulator/build.sh` produit une page web : une petite ville, une MG4 au clavier et l'écran de l'app en direct. Le code Java de l'app y est traduit automatiquement, ce n'est pas une copie. `tools/mosaic_sim/run.sh` produit des captures fixes (à lancer en premier).

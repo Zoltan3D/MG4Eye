@@ -28,6 +28,7 @@ import com.drivehub.kamera.mosaic.MosaicController;
 import com.drivehub.kamera.mosaic.MosaicScene;
 import com.drivehub.kamera.mosaic.MosaicState;
 import com.drivehub.kamera.mosaic.MosaicTemplate;
+import com.drivehub.kamera.mosaic.ParkPanel;
 import com.drivehub.kamera.mosaic.TileKind;
 import com.drivehub.kamera.parking.PdcGeometry;
 import com.drivehub.kamera.parking.PdcReader;
@@ -52,7 +53,7 @@ public final class MosaicView extends FrameLayout {
 
     private static final ScheduledThreadPoolExecutor IO = new ScheduledThreadPoolExecutor(1);
     static { IO.setRemoveOnCancelPolicy(true); }
-    private static final long CHROME_MS = 100, TOAST_MS = 3500;
+    private static final long CHROME_MS = 100, PARK_MS = 40, TOAST_MS = 3500;
 
     private final Host host;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -74,6 +75,10 @@ public final class MosaicView extends FrameLayout {
     private volatile boolean calibrationMissing;
     private int routedCamera = CameraIndex.FRONT.getVideoIndex(), lastContext;
     private String shownToast = "";
+    private long parkMs;
+    private com.drivehub.kamera.park.ParkAssist.Phase parkPhase;
+    private boolean parkStop;
+    private android.media.ToneGenerator tone;
 
     public MosaicView(Context context, Host host) {
         super(context);
@@ -122,7 +127,8 @@ public final class MosaicView extends FrameLayout {
     }
     /** @return true if Back only closed a sheet or the arranging mode */
     public boolean back() {
-        if (state.choosing >= 0) state.choosing = -1;
+        if (state.park != null) controller.togglePark();
+        else if (state.choosing >= 0) state.choosing = -1;
         else if (state.editing) controller.leaveEditing();
         else if (state.zoomed >= 0) state.zoomed = -1;
         else return false;
@@ -157,6 +163,7 @@ public final class MosaicView extends FrameLayout {
         CameraHandoffController.demand("mosaic", false);
         steering = SteeringSnapshot.EMPTY;
         guidance.reset();
+        if (tone != null) { tone.release(); tone = null; }
         gl.onPause();
         stopSource();
     }
@@ -187,12 +194,31 @@ public final class MosaicView extends FrameLayout {
         if (controller.vehicle(known ? gear.gear : 0, reversing, kmh, routedCamera == CameraIndex.LEFT.getVideoIndex(),
                 routedCamera == CameraIndex.RIGHT.getVideoIndex())) plan();
         SteeringGuidance.Frame frame = guidance.update(steering, gear, resumed && !blocked && !failed, now);
+        park(reversing, kmh, frame, now);
         renderer.steering.setSolution(frame.wheels, frame.guidanceAvailable, frame.direction);
         renderer.setGuides(GuidelinePolicy.visible(prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_GUIDES, true),
                 UiPrefs.isParkingGuideSpeedLimitEnabled(prefs), UiPrefs.getParkingGuideSpeedKmh(prefs), SignalService.vehicleMotion(), now),
                 UiPrefs.getParkingGuideWidthMm(prefs));
         renderer.setSpeedKmh(Float.isFinite(kmh) ? reversing ? -kmh : kmh : 0);
         if (!PdcReader.pdcWindow()) setPdcSnapshot(PdcSnapshot.EMPTY);
+    }
+
+    /** Feeds the parking help: how far the car rolled since last time and with which wheel angle. */
+    private void park(boolean reversing, float kmh, SteeringGuidance.Frame frame, long now) {
+        double seconds = parkMs == 0 ? 0 : (now - parkMs) / 1000.0;
+        parkMs = now;
+        if (state.park == null) { parkPhase = null; return; }
+        controller.drive(reversing ? -kmh : kmh, frame.steeringAvailable ? frame.wheels.curvaturePerMm : Double.NaN, seconds);
+        boolean stop = state.park.brake() || state.park.obstacle();
+        if (parkPhase != null && (stop && !parkStop || state.park.phase() != parkPhase)) beep(stop);
+        if (state.park.phase() != parkPhase) Log.i("Mosaic", "park " + state.park.phase() + " " + state.park.distance() + " m, " + kmh + " km/h");
+        parkStop = stop; parkPhase = state.park.phase();
+    }
+    private void beep(boolean stop) {
+        try {
+            if (tone == null) tone = new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70);
+            tone.startTone(stop ? android.media.ToneGenerator.TONE_PROP_BEEP2 : android.media.ToneGenerator.TONE_PROP_BEEP, stop ? 220 : 90);
+        } catch (RuntimeException silent) { Log.w("Mosaic", "No tone", silent); }
     }
 
     private final Runnable tick = new Runnable() {
@@ -210,7 +236,7 @@ public final class MosaicView extends FrameLayout {
             if (!state.toast.equals(shownToast)) { shownToast = state.toast; toastUntil = SystemClock.elapsedRealtime() + TOAST_MS; }
             if (!shownToast.isEmpty() && SystemClock.elapsedRealtime() > toastUntil) state.toast = shownToast = "";
             overlay.invalidate();
-            main.postDelayed(this, CHROME_MS);
+            main.postDelayed(this, state.park != null ? PARK_MS : CHROME_MS);
         }
     };
 
@@ -226,8 +252,8 @@ public final class MosaicView extends FrameLayout {
         if (overlay.getWidth() == 0) return;
         int[][] cells = state.zoomed >= 0 ? new int[][]{chrome.fullCell()} : chrome.cells(state);
         TileKind[] kinds = new TileKind[cells.length];
-        for (int i = 0; i < kinds.length; i++) kinds[i] = state.layout.tile(state.zoomed >= 0 ? state.zoomed : i);
-        renderer.setPlan(new MosaicRenderer.Plan(kinds, cells, state.reversing));
+        for (int i = 0; i < kinds.length; i++) kinds[i] = state.kind(state.zoomed >= 0 ? state.zoomed : i);
+        renderer.setPlan(new MosaicRenderer.Plan(kinds, cells, state.reversing, chrome.topSpanMm(state), chrome.topShiftMm()));
         gl.requestRender();
         overlay.invalidate();
     }
@@ -308,9 +334,10 @@ public final class MosaicView extends FrameLayout {
             pinch.setQuickScaleEnabled(false);
             gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
                 @Override public boolean onDown(MotionEvent e) {
+                    state.grip = chrome.parkGrip(state, e.getX(), e.getY());
                     MosaicChrome.Hit hit = chrome.hit(state, e.getX(), e.getY());
                     pressed = hit.action == MosaicChrome.Action.CELL ? hit.index : -1;
-                    onOrbit = pressed >= 0 && !state.editing && state.layout.tile(pressed) == TileKind.ORBIT;
+                    onOrbit = pressed >= 0 && !state.editing && state.kind(pressed) == TileKind.ORBIT;
                     return true;
                 }
                 // Buttons answer at once; only a camera cell waits for a possible second tap.
@@ -323,7 +350,10 @@ public final class MosaicView extends FrameLayout {
                     return true;
                 }
                 @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
-                    if (state.editing && state.choosing < 0 && pressed >= 0 && a != null
+                    if (state.park != null) {
+                        if (state.grip != ParkPanel.Grip.NONE) state.park.place(chrome.parkDrag(state, state.grip, -dx, -dy));
+                        invalidate();
+                    } else if (state.editing && state.choosing < 0 && pressed >= 0 && a != null
                             && Math.hypot(b.getX() - a.getX(), b.getY() - a.getY()) > 24 * getHeight() / 640f) {
                         state.dragging = pressed; state.dragX = b.getX(); state.dragY = b.getY(); invalidate();
                     } else if (onOrbit && b.getPointerCount() == 1 && !pinch.isInProgress()) renderer.orbit.rotate(-dx, -dy);
@@ -357,6 +387,10 @@ public final class MosaicView extends FrameLayout {
                 else { RecordingService.triggerEventSaveOrFutureOnly(getContext()); state.toast = state.french ? "Séquence sauvegardée" : "Saving this clip"; }
                 break;
             case KERB: controller.toggleKerb(); break;
+            case PARK: controller.togglePark(); break;
+            case PARK_KIND: controller.parkKind(); break;
+            case PARK_SIDE: controller.parkSide(); break;
+            case PARK_GO: controller.parkGo(); break;
             case ARRANGE: controller.startEditing(); break;
             case DONE: controller.leaveEditing(); followVehicle(); break;
             case RESET: controller.resetLayout(); break;

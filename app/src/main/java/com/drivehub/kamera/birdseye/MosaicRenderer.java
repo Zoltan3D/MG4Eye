@@ -27,7 +27,11 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         final TileKind[] kinds;
         final int[][] rects;
         final boolean reverse;
-        public Plan(TileKind[] kinds, int[][] rects, boolean reverse) {
+        /** Ground shown from top to bottom of the view from above, and how far its middle lies behind the car's; 0: usual framing. */
+        final float topSpanMm, topShiftMm;
+        public Plan(TileKind[] kinds, int[][] rects, boolean reverse) { this(kinds, rects, reverse, 0, 0); }
+        public Plan(TileKind[] kinds, int[][] rects, boolean reverse, float topSpanMm, float topShiftMm) {
+            this.topSpanMm = topSpanMm; this.topShiftMm = topShiftMm;
             if (kinds.length != rects.length) throw new IllegalArgumentException("One rectangle per view");
             this.kinds = kinds.clone(); this.rects = rects.clone(); this.reverse = reverse;
         }
@@ -211,7 +215,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
                 GLES20.glViewport(r[0], y, r[2], r[3]);
                 GLES20.glScissor(r[0], y, r[2], r[3]);
                 float aspect = r[2] / (float) Math.max(1, r[3]);
-                if (p.kinds[i] == TileKind.TOP) drawTop(around, aspect, p.reverse, visible, fresh);
+                if (p.kinds[i] == TileKind.TOP) drawTop(around, aspect, p, visible, fresh);
                 else if (p.kinds[i] == TileKind.ORBIT) drawOrbit(around, aspect, p.reverse, visible, fresh);
                 else drawLens(lenses[i], p.kinds[i], flat, visible, recent, fresh);
             }
@@ -250,17 +254,19 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         guideFrame.update(angles, WheelGuides.Style.SIMPLE, guideWidthMm, WheelGuides.Geometry.FRONT_BUMPER, direction, guideAnimation);
     }
 
-    private void drawTop(Surroundings around, float aspect, boolean reverse, int visible, int fresh) {
+    private void drawTop(Surroundings around, float aspect, Plan p, int visible, int fresh) {
         RivelaScene scene = around.scene;
         float cx = (float) scene.car.centerX, cy = (float) scene.car.centerY;
-        float height = Math.max((float) scene.car.length + 2500, ((float) scene.car.width + 1700) / aspect), width = height * aspect;
+        float height = p.topSpanMm > 0 ? p.topSpanMm : Math.max((float) scene.car.length + 2500, ((float) scene.car.width + 1700) / aspect), width = height * aspect;
         // In reverse the free ground belongs behind the car.
-        if (reverse) cy += 520;
+        if (p.topSpanMm > 0) cy += p.topShiftMm;
+        else if (p.reverse) cy += 520;
         // Reversed depth range: world Z points down, the roof must win over the ground.
         Matrix.orthoM(mvp, 0, cx - width / 2, cx + width / 2, cy + height / 2, cy - height / 2, 9000, -9000);
         flatGround = ground(around.flat, flatGround);
         drawGround(flatGround, scene, mvp, visible);
-        overlays(mvp, scene, fresh, true);
+        // The parking help draws its own target; the corridor of the present wheel angle would only confuse.
+        overlays(mvp, scene, fresh, true, p.topSpanMm <= 0);
         drawCar(scene, mvp, cx, (float) scene.car.centerY + 1500, -9000);
     }
 
@@ -310,11 +316,12 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         else if (((recent >> camera) & 1) != 0 && kind != TileKind.LEFT && kind != TileKind.RIGHT) bodyEdge(lens.camera.mvp, scene, camera == 0 ? -1 : 1);
     }
 
-    private void overlays(float[] matrix, RivelaScene scene, int fresh, boolean maskBody) {
+    private void overlays(float[] matrix, RivelaScene scene, int fresh, boolean maskBody) { overlays(matrix, scene, fresh, maskBody, true); }
+    private void overlays(float[] matrix, RivelaScene scene, int fresh, boolean maskBody, boolean corridor) {
         if (overlaysFailed) return;
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
         try {
-            if (guideFrame.visible()) {
+            if (corridor && guideFrame.visible()) {
                 if (guidePass == null) { guidePass = new WheelGuidePass(); guidePass.setFillOpacity(0.38f); }
                 guidePass.draw(matrix, scene, guideFrame, maskBody);
             }

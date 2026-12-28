@@ -1,5 +1,9 @@
 package com.drivehub.kamera.mosaic;
 
+import com.drivehub.kamera.park.ParkAssist;
+import com.drivehub.kamera.park.ParkSpot;
+import com.drivehub.kamera.steering.SteeringModel;
+
 /** Every decision of the screen without Android: situations, arranging, safety. UI thread only. */
 public final class MosaicController {
     /** Small text store; the car uses the app preferences. */
@@ -11,6 +15,9 @@ public final class MosaicController {
     private final Store store;
     private boolean kerb, left, right;
     private int gear = UNKNOWN;
+    /** Last indicator used: usually the side of the space. */
+    private boolean lastLeft;
+    private final ParkAssist park = new ParkAssist(new SteeringModel().maxCurvaturePerMm() * 1000);
 
     public MosaicController(Store store) {
         this.store = store;
@@ -20,6 +27,7 @@ public final class MosaicController {
 
     /** @return true when the camera cells must be rebuilt */
     public boolean vehicle(int gear, boolean reversing, float kmh, boolean left, boolean right) {
+        if (left != right) lastLeft = left;
         this.left = left; this.right = right; this.gear = gear;
         boolean changed = state.reversing != reversing;
         state.reversing = reversing;
@@ -31,9 +39,29 @@ public final class MosaicController {
         return refresh() | changed;
     }
 
-    public void opened() { kerb = false; state.zoomed = -1; leaveEditing(); state.toast = ""; refresh(); }
+    public void opened() { kerb = false; state.park = null; state.zoomed = -1; leaveEditing(); state.toast = ""; refresh(); }
 
     public boolean toggleKerb() { kerb = !kerb; state.zoomed = -1; return refresh(); }
+
+    // ---- parking help ----
+    public void togglePark() {
+        state.zoomed = -1;
+        leaveEditing();
+        if (state.park != null) { state.park = null; return; }
+        state.park = park;
+        park.begin(true, !lastLeft);
+    }
+    /** @param signedKmh negative in reverse, NaN when unknown @param curvaturePerMm positive right, NaN when unknown */
+    public void drive(double signedKmh, double curvaturePerMm, double seconds) {
+        if (state.park != null) park.update(signedKmh, curvaturePerMm * 1000, state.rearCm, seconds);
+    }
+    public void parkKind() { ParkSpot s = park.spot(); park.begin(!s.parallel, s.right); }
+    public void parkSide() {
+        ParkSpot s = park.spot();
+        park.place(new ParkSpot(s.parallel, !s.right, s.forward, -s.side, s.length));
+    }
+    /** The one big button: start, or point at the space again. */
+    public void parkGo() { if (park.phase() == ParkAssist.Phase.PLACE) park.confirm(); else park.cancel(); }
 
     private boolean refresh() {
         if (state.editing) return false;
@@ -75,7 +103,7 @@ public final class MosaicController {
 
     /** Double tap: enlarge a view and back. In reverse only the rear camera may fill the screen. */
     public boolean zoom(int cell) {
-        if (state.editing) return false;
+        if (state.editing || state.park != null) return false;
         if (state.zoomed >= 0) { state.zoomed = -1; return true; }
         if (state.layout.size() == 1 || state.reversing && state.layout.tile(cell) != TileKind.REAR) return false;
         state.zoomed = cell;

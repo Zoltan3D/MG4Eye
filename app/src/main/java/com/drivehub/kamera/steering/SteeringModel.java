@@ -16,6 +16,9 @@ public final class SteeringModel {
     public final VehicleGeometry geometry = VehicleGeometry.MG4;
     private final double maxCurvature = curvature(OemSteeringCurve.MAX_INPUT_DEGREES);
 
+    /** Full lock at the rear axle, inverse millimetres. */
+    public double maxCurvaturePerMm() { return maxCurvature; }
+
     public Solution solve(float sensorDegrees) {
         sensorDegrees=OemSteeringCurve.clampSensorDegrees(sensorDegrees);
         if (!Float.isFinite(sensorDegrees)) return INVALID;

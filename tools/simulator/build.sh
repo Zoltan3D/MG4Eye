@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd); root=$here/../..; b=${SIM_BUILD:-/tmp/mosai
 [ -d "$b/gen" ] || { echo "Run tools/mosaic_sim/run.sh first"; exit 1; }
 cd "$here"; mkdir "$w/c"
 javac --release 8 -XDstringConcat=inline -nowarn -proc:none -d "$w/c" -cp /usr/share/java/com.android.json-android-10.0.0.jar:/usr/lib/android-sdk/platforms/android-23/android.jar -sourcepath "../mosaic_sim/shim:$b/gen:$J" $J/$P/birdseye/MosaicRenderer.java $J/$P/mosaic/MosaicChrome.java $J/$P/mosaic/MosaicController.java $J/$P/parking/PdcGeometry.java 2>/dev/null
-python3 translate.py "$w/c" "$w/app.js" $P/birdseye/MosaicRenderer $P/mosaic/MosaicChrome $P/mosaic/MosaicController $P/parking/PdcGeometry "$P/birdseye/MosaicRenderer\$Plan" $P/parking/PdcSnapshot $P/parking/PdcDistanceTable $P/steering/SteeringModel > "$w/lib.txt"
+python3 translate.py "$w/c" "$w/app.js" $P/birdseye/MosaicRenderer $P/mosaic/MosaicChrome $P/mosaic/MosaicController $P/parking/PdcGeometry $P/park/ParkSpot "$P/birdseye/MosaicRenderer\$Plan" $P/parking/PdcSnapshot $P/parking/PdcDistanceTable $P/steering/SteeringModel > "$w/lib.txt"
 python3 carpack.py ../../app/src/main/assets/mg4/model3d/car.meshbin "$w/car.json"
 python3 - "$w" "$b/calib.bin" "$1" <<'P'
 import sys,base64

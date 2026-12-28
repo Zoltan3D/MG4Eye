@@ -1,11 +1,14 @@
 package com.drivehub.kamera.mosaic;
 
+import com.drivehub.kamera.park.ParkAssist;
+import com.drivehub.kamera.park.ParkSpot;
+
 /**
  * Buttons, labels and the arranging mode, drawn over the camera cells. Pictures stay free of buttons: every control
  * sits on the rail next to the driver. Sizes are for the 640 px high MG4 image area and scale with the height.
  */
 public final class MosaicChrome {
-    public enum Action { NONE, CLOSE, ARRANGE, DONE, RESET, KERB, SAVE_EVENT, SETTINGS, PANELS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS }
+    public enum Action { NONE, CLOSE, ARRANGE, DONE, RESET, KERB, SAVE_EVENT, SETTINGS, PANELS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO }
     public static final class Hit {
         public final Action action;
         public final int index;
@@ -14,13 +17,16 @@ public final class MosaicChrome {
 
     public static final int BACK = 0xFF080A0D, PANEL = 0xF214181F, KEY = 0xFF1B212A, LINE = 0xFF2C3540, TEXT = 0xFFF2F5F8,
             MUTED = 0xFF9AA7B5, ACCENT = 0xFF8AB8FF, RED = 0xFFFF4B4B, AMBER = 0xFFFFC23D, GREEN = 0xFF53D68A;
-    private static final Action[] RAIL = {Action.CLOSE, Action.SAVE_EVENT, Action.KERB, Action.ARRANGE, Action.SETTINGS};
+    private static final Action[] RAIL = {Action.CLOSE, Action.SAVE_EVENT, Action.KERB, Action.ARRANGE, Action.SETTINGS},
+            /** Arranging needs P, parking does not: they share the fourth place. */
+            RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.KERB, Action.PARK, Action.SETTINGS};
     /** Reversing: nothing to think about, nothing to press by mistake. */
-    private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, Action.KERB};
+    private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, Action.KERB}, RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, Action.PARK};
     private static final Action[] RAIL_EDIT = {Action.DONE, Action.RESET, Action.PANELS};
-    private static Action[] rail(MosaicState m) { return m.editing ? RAIL_EDIT : m.reversing ? RAIL_REVERSE : RAIL; }
+    private static Action[] rail(MosaicState m) { return m.editing ? RAIL_EDIT : m.park != null ? RAIL_PARK : m.reversing ? RAIL_REVERSE : m.canEdit ? RAIL : RAIL_DRIVE; }
 
     private int width, height;
+    private final ParkPanel parkPanel = new ParkPanel();
     private float s = 1;
 
     public void size(int width, int height) { this.width = width; this.height = height; s = height / 640f; }
@@ -30,6 +36,7 @@ public final class MosaicChrome {
 
     /** Camera cells in pixels; arranging leaves room below for the ready-made arrangements. */
     public int[][] cells(MosaicState m) {
+        if (m.park != null) return parkPanel.cells(width, height, Math.round(rail()), s);
         int gap = Math.round(8 * s), left = Math.round(rail()), w = width - left, h = height - (m.editing ? Math.round(strip()) : 0);
         int[][] out = new int[m.layout.size()][];
         for (int i = 0; i < out.length; i++) out[i] = m.layout.template.rect(i, left, 0, w, h, gap);
@@ -61,6 +68,13 @@ public final class MosaicChrome {
     }
     private static boolean in(float[] r, float x, float y) { return x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]; }
 
+    /** Framing of the view from above for the renderer; 0 is the usual close one. */
+    public float topSpanMm(MosaicState m) { return m.park == null ? 0 : ParkPanel.SPAN_MM; }
+    public float topShiftMm() { return ParkPanel.SHIFT_MM; }
+    /** Part of the space being placed that lies under the finger. */
+    public ParkPanel.Grip parkGrip(MosaicState m, float x, float y) { return m.park == null ? ParkPanel.Grip.NONE : parkPanel.grip(m.park, cells(m)[0], x, y, s); }
+    public ParkSpot parkDrag(MosaicState m, ParkPanel.Grip grip, float dx, float dy) { return parkPanel.drag(m.park.spot(), grip, cells(m)[0], dx, dy); }
+
     public Hit hit(MosaicState m, float x, float y) {
         if (m.choosing >= 0) {
             for (int i = 0; i < TileKind.values().length; i++) if (in(choice(i), x, y)) return new Hit(Action.CHOICE, i);
@@ -74,8 +88,9 @@ public final class MosaicChrome {
                 float[] k = key(i); float d = Math.abs(y - k[1] - k[3] / 2);
                 if (d < distance) { distance = d; best = i; }
             }
-            return new Hit(distance < 62 * s ? rail[best] : Action.NONE, -1);
+            return new Hit(distance < 62 * s && rail[best] != null ? rail[best] : Action.NONE, -1);
         }
+        if (m.park != null) return new Hit(parkPanel.hit(m.park, width, height, rail(), s, x, y), -1);
         if (m.editing) for (int i = 0; i < MosaicTemplate.values().length; i++) if (in(template(i), x, y)) return new Hit(Action.TEMPLATE, i);
         if (m.editing) for (int i = 0; i < MosaicScene.values().length; i++) if (in(tab(i), x, y)) return new Hit(Action.SCENE, i);
         if (m.zoomed >= 0) return new Hit(Action.CELL, m.zoomed);
@@ -92,6 +107,7 @@ public final class MosaicChrome {
         p.fillRound(0, 0, rail() - 0.5f, height, 0, BACK);
         int[][] cells = m.zoomed >= 0 ? new int[][]{fullCell()} : cells(m);
         for (int i = 0; i < cells.length; i++) cell(p, m, cells[i], m.zoomed >= 0 ? m.zoomed : i);
+        if (m.park != null) parkPanel.draw(p, m, cells[0], width, height, rail(), s);
         if (m.editing) strip(p, m);
         rail(p, m);
         if (m.dragging >= 0) drag(p, m);
@@ -101,7 +117,7 @@ public final class MosaicChrome {
     }
 
     private void cell(Painter p, MosaicState m, int[] c, int index) {
-        TileKind kind = m.layout.tile(index);
+        TileKind kind = m.kind(index);
         float x = c[0], y = c[1], w = c[2], h = c[3], radius = 20 * s;
         if (m.editing) p.fillRound(x, y, w, h, 0, m.dragging == index ? 0xC0080A0D : 0x80080A0D);
         else p.gradientDown(x, y, w, Math.min(h, 88 * s), 0x99080A0D, 0x00080A0D);
@@ -145,9 +161,10 @@ public final class MosaicChrome {
     private void rail(Painter p, MosaicState m) {
         Action[] rail = rail(m);
         for (int i = 0; i < rail.length; i++) {
+            if (rail[i] == null) continue;
             float[] k = key(i);
             float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2;
-            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.PANELS && m.panels;
+            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.PARK && m.park != null || rail[i] == Action.PANELS && m.panels;
             boolean off = rail[i] == Action.ARRANGE && !m.canEdit;
             p.fillRound(k[0], k[1], k[2], k[3], 22 * s, on ? ACCENT : KEY);
             int ink = on ? 0xFF0A1420 : off ? 0xFF5A6673 : TEXT;
@@ -162,6 +179,9 @@ public final class MosaicChrome {
                 case PANELS: // car between two upright neighbours
                     p.strokeRound(cx - 10 * s, cy - 20 * s, 20 * s, 40 * s, 8 * s, 4 * s, ink);
                     p.fillRound(cx - 27 * s, cy - 20 * s, 7 * s, 40 * s, 3 * s, ink); p.fillRound(cx + 20 * s, cy - 20 * s, 7 * s, 40 * s, 3 * s, ink); break;
+                case PARK: // the road sign
+                    p.strokeRound(cx - 24 * s, cy - 24 * s, 48 * s, 48 * s, 12 * s, 4 * s, ink);
+                    p.text("P", cx, cy, 36 * s, true, Painter.CENTER, ink); break;
                 case KERB: icon(p, TileKind.WHEEL_FR, cx, cy, 27 * s, ink); break;
                 case ARRANGE:
                     float a = 11 * s, o = 5 * s;
