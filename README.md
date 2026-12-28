@@ -36,6 +36,11 @@ Pas encore essayée dans une vraie voiture.
 
 Rien de tout ça n'a encore tourné dans une vraie voiture. Filmer la voie publique est encadré par la loi.
 
+## Journal
+
+MG4Eye note ce qui se passe dans `MG4Eye/journal` sur la clé USB (jamais dans la mémoire interne) : rapport, clignotant,
+écran affiché, qui a les caméras, erreurs. Le bouton « Enregistrer un journal complet sur la clé » ajoute le journal d'Android.
+
 ## Sauvegarde des réglages
 
 Vidéos et réglages vont **sur la clé USB uniquement**. La mémoire interne de l'autoradio s'use et ne se remplace pas : elle

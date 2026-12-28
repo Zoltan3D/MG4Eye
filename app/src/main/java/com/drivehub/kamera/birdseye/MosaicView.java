@@ -157,7 +157,12 @@ public final class MosaicView extends FrameLayout {
     }
 
     // ---- lifecycle ----
+    private void applyOrbit() {
+        android.content.SharedPreferences p = UiPrefs.getPrefs(getContext());
+        renderer.orbit.invert(p.getBoolean(UiPrefs.KEY_ORBIT_INVERT_X, false), p.getBoolean(UiPrefs.KEY_ORBIT_INVERT_Y, false));
+    }
     public void resumeDisplay() {
+        applyOrbit();
         if (resumed) return;
         resumed = true; failed = false; renderer.error = null;
         controller.opened();
@@ -195,6 +200,7 @@ public final class MosaicView extends FrameLayout {
     }
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferences = (p, key) -> {
+        if (UiPrefs.KEY_ORBIT_INVERT_X.equals(key) || UiPrefs.KEY_ORBIT_INVERT_Y.equals(key)) applyOrbit();
         if (UiPrefs.KEY_OEM_CAMERA_ACCESS_BLOCKED.equals(key) || UiPrefs.KEY_OEM_AVM_ACTIVE.equals(key)
                 || UiPrefs.KEY_OEM_AVM_COEXIST.equals(key) || UiPrefs.KEY_EXTERNAL_CAMERA_PAUSED.equals(key)) updateBlocked();
         else applyPreferences();

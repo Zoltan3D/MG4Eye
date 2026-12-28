@@ -15,7 +15,6 @@ import com.drivehub.kamera.settings.UiPrefs;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -37,7 +36,10 @@ public final class OemTakeoverManager implements AutoCloseable {
     private volatile OemTakeoverController controller;
     private volatile boolean closed;
     private long lastDiagnostic = -1;
-    private final File diagnosticFile;
+    /** Recent lines for the report. Kept in memory: once a second into the built-in flash would wear it out. */
+    private static final StringBuilder RECENT = new StringBuilder();
+    private String lastSample = "";
+    private long lastSampleAt;
     private final OemDataServiceConnection dataService;
     private volatile boolean initializationFailed;
 
@@ -48,7 +50,8 @@ public final class OemTakeoverManager implements AutoCloseable {
         this.gear = gear;
         this.changed = changed;
         journal = this.context.getSharedPreferences("oem_takeover_journal", Context.MODE_PRIVATE);
-        diagnosticFile = new File(this.context.getFilesDir(), "oem-takeover.log");
+        // Left behind by version 0.2.0.
+        for (String old : new String[]{"oem-takeover.log", "oem-takeover.previous.log"}) new File(this.context.getFilesDir(), old).delete();
         dataService = new OemDataServiceConnection(this.context, DATA_SERVICE, this::recordEvent);
         worker.setRemoveOnCancelPolicy(true);
         worker.execute(() -> {
@@ -78,15 +81,19 @@ public final class OemTakeoverManager implements AutoCloseable {
                     String nativeEvents = CameraProbe.drainCameraEvents();
                     if (!nativeEvents.isEmpty()) log("native events:\n" + nativeEvents);
                     OemTakeoverController.Snapshot s = controller.snapshot();
-                    log("sample state=" + s.state + " allowOem=" + coexist + " oemBusy=" + busy + " gear=" + gear.getAsInt()
+                    int gearNow = gear.getAsInt();
+                    long[] health = CameraProbe.cameraHealth();
+                    String sample = "sample state=" + s.state + "/" + s.detail + " allowOem=" + coexist + " oemBusy=" + busy + " gear=" + gearNow
                             + " rawGear=" + SystemPropertiesHelper.getString("arcsoft.avm.mCurCarGear")
-                            + " speedKmh=" + VehicleSpeedReader.readSpeedKmh()
-                            + " rawSpeed=" + SystemPropertiesHelper.getString("arcsoft.avm.mCurCarSpeed")
                             + " lifecycle=" + SystemPropertiesHelper.getString("arcsoft.avm.ActivityLifecycle")
                             + " mainVisible=" + com.drivehub.kamera.MainActivity.isMainVisible()
-                            + " leaseMask=" + lease.heldMask() + " blocked=" + CameraProbe.isOemCameraAccessBlocked()
-                            + " health[L,R,F,rear;fd,consumers,leases,ageMs,errno,frames]="
-                            + Arrays.toString(CameraProbe.cameraHealth()));
+                            + " leaseMask=" + lease.heldMask() + " blocked=" + CameraProbe.isOemCameraAccessBlocked();
+                    // Every second while something is going on, otherwise only a sign of life.
+                    if (!sample.equals(lastSample) || now - lastSampleAt >= (gearNow == 2 || s.state == OemTakeoverController.State.PREPARING ? 1000 : 30_000)) {
+                        lastSample = sample; lastSampleAt = now;
+                        log(sample + " speedKmh=" + VehicleSpeedReader.readSpeedKmh() + " rawSpeed=" + SystemPropertiesHelper.getString("arcsoft.avm.mCurCarSpeed")
+                                + " health[L,R,F,rear;fd,consumers,leases,ageMs,errno,frames]=" + Arrays.toString(health));
+                    }
                 }
             } catch (RuntimeException | LinkageError error) {
                 log("sample failed: " + error.getClass().getSimpleName());
@@ -229,24 +236,15 @@ public final class OemTakeoverManager implements AutoCloseable {
     private void log(String message) {
         String line = "t=" + SystemClock.elapsedRealtime() + " pid=" + android.os.Process.myPid() + " " + message;
         DevRuntimeLog.add("OEM takeover", line);
-        try {
-            if (diagnosticFile.length() > 128 * 1024) {
-                File previous = new File(context.getFilesDir(), "oem-takeover.previous.log");
-                if (previous.exists() && !previous.delete()) return;
-                if (!diagnosticFile.renameTo(previous)) return;
-            }
-            try (FileOutputStream output = new FileOutputStream(diagnosticFile, true)) {
-                output.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-            }
-        } catch (java.io.IOException error) { android.util.Log.w("OEM takeover", "Diagnostic log unavailable", error); }
+        synchronized (RECENT) {
+            RECENT.append(line).append('\n');
+            if (RECENT.length() > 256 * 1024) RECENT.delete(0, RECENT.indexOf("\n", 64 * 1024) + 1);
+        }
     }
 
     public static String diagnosticText(Context context) {
         StringBuilder text = new StringBuilder("OEM takeover diagnostics; no camera images\n");
-        for (String name : new String[]{"oem-takeover.previous.log", "oem-takeover.log"}) {
-            try { text.append(new String(Files.readAllBytes(new File(context.getFilesDir(), name).toPath()), StandardCharsets.UTF_8)); }
-            catch (java.io.IOException ignored) { /* No log yet. */ }
-        }
+        synchronized (RECENT) { text.append(RECENT); }
         text.append("\nCurrent rear PDC (levels left / mid-left / mid-right / right):\n")
                 .append(com.drivehub.kamera.parking.PdcReader.diagnostic()).append('\n')
                 .append('\n').append(com.drivehub.kamera.parking.ParkingSignalProbe.result()).append('\n');

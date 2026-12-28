@@ -3,10 +3,14 @@ package com.drivehub.kamera.birdseye;
 /** Viewpoint of the 3D view: finger drag turns, pinch zooms, double tap comes back. */
 public final class MosaicOrbit {
     private static final float YAW = 32, PITCH = 40, DISTANCE = 8600;
+    private boolean mirrored, upsideDown;
     private float yaw = YAW, pitch = PITCH, distance = DISTANCE;
+    /** For drivers who expect to steer the camera instead of turning the car. */
+    public synchronized void invert(boolean sideways, boolean upDown) { mirrored = sideways; upsideDown = upDown; }
+    /** The near side of the car follows the finger. */
     public synchronized void rotate(float dx, float dy) {
-        yaw = (yaw + dx * 0.3f) % 360;
-        pitch = Math.max(14, Math.min(84, pitch + dy * 0.2f));
+        yaw = (yaw + (mirrored ? dx : -dx) * 0.3f) % 360;
+        pitch = Math.max(14, Math.min(84, pitch + (upsideDown ? -dy : dy) * 0.2f));
     }
     public synchronized void zoom(float factor) {
         if (Float.isFinite(factor) && factor > 0) distance = Math.max(4300, Math.min(15000, distance / factor));

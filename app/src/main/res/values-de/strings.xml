@@ -76,7 +76,7 @@
     <string name="settings_dashcam_storage_usb_event_dirs">USB-Ereignisse</string>
     <string name="settings_dashcam_storage_usb_limits_hint">Limits für Aufnahmen auf USB. Der interne Speicher behält seine eigenen, konservativeren Limits (siehe Dev-Einstellungen).</string>
     <string name="settings_section_oem_avm">OEM 360°-Kamera</string>
-    <string name="settings_oem_avm_coexist">OEM-360°-App weiter nutzen</string>
+    <string name="settings_oem_avm_coexist">Werkskamera anzeigen lassen (Rückwärtsgang, Blinker)</string>
     <string name="settings_oem_avm_coexist_hint">Wenn aktiv, werden die Kameras bei Bedarf an die OEM-360°-Ansicht übergeben. Wenn deaktiviert, hält unsere App alle vier Kameras, auch im Hintergrund und ohne Aufnahme. R öffnet unsere Rückkameraansicht. Die Deaktivierung der OEM-Kamera bleibt nach Neustarts und nach der Deinstallation dieser App bestehen. Vor einer Deinstallation oder einem Fahrzeug-Firmwareupdate diese Option wieder einschalten oder „OEM-Kamera wiederherstellen“ verwenden.</string>
     <string name="settings_smooth_entry">Smooth Entry</string>
     <string name="settings_smooth_entry_hint">Blendet die Blinkerkamera und IPK-Kameravorschauen sanft ein und aus.</string>
@@ -438,4 +438,10 @@
     <string name="settings_storage_internal_message">MG4Eye filmt dann in den Speicher des Autoradios. Er nutzt sich durch ständiges Schreiben ab und lässt sich nicht ersetzen.</string>
     <string name="settings_storage_internal_accept">Verstanden, erlauben</string>
     <string name="settings_storage_internal_refuse">Bei USB bleiben</string>
+    <string name="settings_orbit_invert_x">Links-rechts-Drehung der 3D-Ansicht umkehren</string>
+    <string name="settings_orbit_invert_y">Auf-ab-Drehung der 3D-Ansicht umkehren</string>
+    <string name="settings_journal_save">Vollständiges Protokoll auf dem Stick speichern</string>
+    <string name="settings_journal_hint">MG4Eye notiert selbst in MG4Eye/journal auf dem Stick, was passiert: Gang, Blinker, angezeigter Bildschirm, Fehler. Diese Taste fügt das Android-Protokoll hinzu. Keine Bilder, keine Position.</string>
+    <string name="settings_journal_done">Protokoll gespeichert: %1$s</string>
+    <string name="settings_journal_failed">Bitte zuerst einen USB-Stick einstecken</string>
 </resources>

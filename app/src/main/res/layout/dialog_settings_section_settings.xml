@@ -99,6 +99,13 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/tvCameraOwner"
+            style="@style/DrivehubSettingsCardRowLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" />
+
+        <TextView
             style="@style/DrivehubSettingsCaption"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -127,6 +134,27 @@
             android:layout_marginTop="8dp"
             android:accessibilityLiveRegion="polite"
             android:visibility="gone" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnSettingsJournal"
+            style="@style/DrivehubDialogButtonSecondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:backgroundTint="@null"
+            android:minHeight="72dp"
+            android:enabled="true"
+            android:text="@string/settings_journal_save"
+            android:textColor="@color/settings_text_primary"
+            android:textAllCaps="false"
+            app:backgroundTint="@null" />
+
+        <TextView
+            style="@style/DrivehubSettingsCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/settings_journal_hint" />
 
     </LinearLayout>
 
@@ -200,6 +228,48 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
             android:text="@string/settings_show_status_bar_hint" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="72dp"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/DrivehubSettingsCardRowLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/settings_orbit_invert_x" />
+
+            <Switch
+                android:id="@+id/switchOrbitInvertX"
+                style="@style/DrivehubSettingsSwitch"
+                android:contentDescription="@string/settings_orbit_invert_x" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="72dp"
+            android:orientation="horizontal">
+
+            <TextView
+                style="@style/DrivehubSettingsCardRowLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/settings_orbit_invert_y" />
+
+            <Switch
+                android:id="@+id/switchOrbitInvertY"
+                style="@style/DrivehubSettingsSwitch"
+                android:contentDescription="@string/settings_orbit_invert_y" />
+
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"

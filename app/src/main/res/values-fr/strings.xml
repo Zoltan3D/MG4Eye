@@ -74,7 +74,7 @@
     <string name="settings_dashcam_storage_usb_event_dirs">Événements sauvegardés sur USB</string>
     <string name="settings_dashcam_storage_usb_limits_hint">Limites appliquées lors de l’enregistrement sur USB. Le stockage interne utilise ses propres limites, plus prudentes (voir les paramètres Dev).</string>
     <string name="settings_section_oem_avm">Caméra 360° d’origine</string>
-    <string name="settings_oem_avm_coexist">Autoriser l’application caméra 360° d’origine</string>
+    <string name="settings_oem_avm_coexist">Laisser la caméra d’origine s’afficher (marche arrière, clignotant)</string>
     <string name="settings_oem_avm_coexist_hint">Lorsque cette option est activée, les caméras sont libérées quand la vue 360° d’origine en a besoin. Sinon, cette application réserve les quatre caméras, même en arrière-plan et sans enregistrement. La marche arrière ouvre notre caméra arrière. La désactivation de la caméra d’origine persiste après les redémarrages et la désinstallation de cette application. Réactivez cette option ou utilisez « Rétablir la caméra d’origine » avant de désinstaller l’application ou de mettre à jour le véhicule.</string>
     <string name="settings_smooth_entry">Transitions douces</string>
     <string name="settings_smooth_entry_hint">Affiche et masque progressivement les aperçus des caméras des clignotants et de l’IPK.</string>
@@ -361,4 +361,10 @@
     <string name="settings_storage_internal_message">MG4Eye filmera alors dans la mémoire de l’autoradio. Elle s’use à force d’écrire et ne se remplace pas.</string>
     <string name="settings_storage_internal_accept">J’ai compris, autoriser</string>
     <string name="settings_storage_internal_refuse">Rester sur USB</string>
+    <string name="settings_orbit_invert_x">Inverser la rotation gauche-droite de la vue 3D</string>
+    <string name="settings_orbit_invert_y">Inverser la rotation haut-bas de la vue 3D</string>
+    <string name="settings_journal_save">Enregistrer un journal complet sur la clé</string>
+    <string name="settings_journal_hint">MG4Eye note tout seul ce qui se passe dans MG4Eye/journal sur la clé : rapport, clignotant, écran affiché, erreurs. Ce bouton y ajoute le journal d’Android. Ni image, ni position.</string>
+    <string name="settings_journal_done">Journal enregistré : %1$s</string>
+    <string name="settings_journal_failed">Branche d’abord une clé USB</string>
 </resources>

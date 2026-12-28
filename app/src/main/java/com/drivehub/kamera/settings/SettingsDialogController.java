@@ -371,6 +371,12 @@ public final class SettingsDialogController {
             UiPrefs.setSafetyWarningEnabled(prefs, checked);
             onSafetyWarningChanged.run();
         });
+        for (int i = 0; i < 2; i++) {
+            Switch turn = dialog.findViewById(i == 0 ? R.id.switchOrbitInvertX : R.id.switchOrbitInvertY);
+            String key = i == 0 ? UiPrefs.KEY_ORBIT_INVERT_X : UiPrefs.KEY_ORBIT_INVERT_Y;
+            turn.setChecked(prefs.getBoolean(key, false));
+            turn.setOnCheckedChangeListener((btn, checked) -> prefs.edit().putBoolean(key, checked).apply());
+        }
         if (v.swSmoothEntry != null) {
             v.swSmoothEntry.setChecked(UiPrefs.isSmoothEntryEnabled(prefs));
             v.swSmoothEntry.setOnCheckedChangeListener((btn, checked) ->
@@ -437,6 +443,25 @@ public final class SettingsDialogController {
     }
 
     private void wireOemCameraControls() {
+        TextView owner = dialog.findViewById(R.id.tvCameraOwner);
+        owner.post(new Runnable() {
+            @Override public void run() {
+                String now = CameraOwner.status(activity);
+                if (!now.contentEquals(owner.getText())) owner.setText(now);
+                if (dialog != null && dialog.isShowing() && owner.isAttachedToWindow()) owner.postDelayed(this, 500);
+            }
+        });
+        dialog.findViewById(R.id.btnSettingsJournal).setOnClickListener(view -> {
+            view.setEnabled(false);
+            android.content.Context app = activity.getApplicationContext();
+            new Thread(() -> {
+                String path = com.drivehub.kamera.log.UsbJournal.full(app, com.drivehub.kamera.signal.OemTakeoverManager.diagnosticText(app));
+                activity.runOnUiThread(() -> {
+                    view.setEnabled(true);
+                    android.widget.Toast.makeText(app, path == null ? app.getString(R.string.settings_journal_failed) : app.getString(R.string.settings_journal_done, path), android.widget.Toast.LENGTH_LONG).show();
+                });
+            }, "Journal").start();
+        });
         dialog.findViewById(R.id.btnSettingsRestoreOem).setOnClickListener(view -> {
             TextView status = dialog.findViewById(R.id.tvSettingsRestoreOemStatus);
             status.setText(R.string.settings_oem_restore_running);
@@ -681,6 +706,8 @@ public final class SettingsDialogController {
                         dialog.findViewById(R.id.switchAmbientBrightness),
                         views.swShowStatusBar,
                         views.swSmoothEntry,
+                        dialog.findViewById(R.id.switchOrbitInvertX),
+                        dialog.findViewById(R.id.switchOrbitInvertY),
                         views.swLockTileResizing,
                         views.swLockTileMoving,
                         views.swDevPerformanceOverlay,

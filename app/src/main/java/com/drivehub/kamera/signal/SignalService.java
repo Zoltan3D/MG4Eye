@@ -839,6 +839,7 @@ public class SignalService extends Service {
                     lastOemGearSampleMs = sampledAt;
                     mainHandler.post(() -> { if (oemLifecycleMonitoring&&token==oemMonitorGeneration) onGearStateSample(rawGear); });
                 }
+                if (sampledAt - lastTraceMs >= 500) { lastTraceMs = sampledAt; traceCar(rawGear, speedKmh); }
                 String state = SystemPropertiesHelper.getString(OEM_LIFECYCLE_PROP);
                 if (!state.equals(lastOemLifecycle)) {
                     String prev = lastOemLifecycle;
@@ -848,6 +849,19 @@ public class SignalService extends Service {
                 if(oemLifecycleMonitoring&&token==oemMonitorGeneration)monitor.postDelayed(this, OEM_LIFECYCLE_POLL_MS);
             }
         });
+    }
+
+    private long lastTraceMs; // Monitor thread only.
+    private String lastTrace = "";
+    /** For the journal: which screen came up at which gear and indicator, and who had the cameras. */
+    private void traceCar(int rawGear, float speedKmh) {
+        ComponentName top = readForegroundActivity();
+        OemTakeoverController.Snapshot owner = takeoverSnapshot();
+        String now = "rapport=" + rawGear + " clignotant=" + currentLamp + " écran=" + (top == null ? "?" : top.flattenToShortString())
+                + " caméras=" + (owner == null ? "?" : owner.state + "/" + owner.detail);
+        if (now.equals(lastTrace)) return;
+        lastTrace = now;
+        DevRuntimeLog.add("Voiture", now + " vitesse=" + speedKmh);
     }
 
     private void stopOemLifecycleMonitor() {

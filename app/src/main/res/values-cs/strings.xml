@@ -77,7 +77,7 @@
     <string name="settings_dashcam_storage_usb_event_dirs">Počet uložených událostí na USB</string>
     <string name="settings_dashcam_storage_usb_limits_hint">Limity pro záznam na USB. Interní úložiště má vlastní přísnější limity (viz nastavení pro vývojáře).</string>
     <string name="settings_section_oem_avm">Originální 360° systém AVM</string>
-    <string name="settings_oem_avm_coexist">Povolit originální 360° kameru</string>
+    <string name="settings_oem_avm_coexist">Nechat zobrazit původní kameru (zpátečka, blinkr)</string>
     <string name="settings_oem_avm_coexist_hint">Při zapnutí se kamery uvolní, když je potřebuje originální 360° zobrazení. Při vypnutí si tato aplikace vyhradí všechny čtyři kamery, i na pozadí a bez nahrávání. Zpátečka otevře zadní kameru této aplikace. Deaktivace originální kamery přetrvává po restartu i odinstalování aplikace. Před odinstalováním nebo aktualizací firmwaru vozu toto nastavení znovu zapněte nebo použijte „Obnovit originální kameru“.</string>
     <string name="settings_smooth_entry">Plynulé přechody</string>
     <string name="settings_smooth_entry_hint">Plynulé zobrazení a skrytí náhledů kamer při odbočování a kamer v IPK.</string>
@@ -439,4 +439,10 @@
     <string name="settings_storage_internal_message">MG4Eye pak bude natáčet do paměti autorádia. Ta se neustálým zápisem opotřebovává a nelze ji vyměnit.</string>
     <string name="settings_storage_internal_accept">Rozumím, povolit</string>
     <string name="settings_storage_internal_refuse">Zůstat u USB</string>
+    <string name="settings_orbit_invert_x">Obrátit otáčení 3D pohledu vlevo-vpravo</string>
+    <string name="settings_orbit_invert_y">Obrátit otáčení 3D pohledu nahoru-dolů</string>
+    <string name="settings_journal_save">Uložit úplný záznam na USB</string>
+    <string name="settings_journal_hint">MG4Eye sám zapisuje dění do MG4Eye/journal na USB disku: řazení, blinkr, zobrazená obrazovka, chyby. Toto tlačítko přidá záznam systému Android. Bez obrázků a polohy.</string>
+    <string name="settings_journal_done">Záznam uložen: %1$s</string>
+    <string name="settings_journal_failed">Nejprve připojte USB disk</string>
 </resources>

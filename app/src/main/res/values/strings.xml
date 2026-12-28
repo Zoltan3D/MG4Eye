@@ -76,7 +76,7 @@
     <string name="settings_dashcam_storage_usb_event_dirs">USB saved events</string>
     <string name="settings_dashcam_storage_usb_limits_hint">Limits used while recording to USB. Internal storage keeps its own, more conservative limits (see Dev settings).</string>
     <string name="settings_section_oem_avm">OEM 360° AVM</string>
-    <string name="settings_oem_avm_coexist">Allow OEM 360° camera app</string>
+    <string name="settings_oem_avm_coexist">Let the factory camera take over (reverse, indicators)</string>
     <string name="settings_oem_avm_coexist_hint">When enabled, cameras are released when the OEM 360° view needs them. When disabled, this app reserves all four cameras, including in the background and without recording. Reverse gear opens our rear-camera view. OEM camera deactivation persists across restarts and after uninstalling this app. Re-enable this setting or use “Restore OEM camera” before uninstalling or updating vehicle firmware.</string>
     <string name="settings_smooth_entry">Smooth Entry</string>
     <string name="settings_smooth_entry_hint">Gently fades the turn-signal camera and IPK camera previews in and out.</string>
@@ -440,4 +440,10 @@
     <string name="settings_storage_internal_message">MG4Eye would then film to the head unit\'s own memory. It wears out from constant writing and cannot be replaced.</string>
     <string name="settings_storage_internal_accept">I understand, allow</string>
     <string name="settings_storage_internal_refuse">Stay on USB</string>
+    <string name="settings_orbit_invert_x">Invert left-right turning of the 3D view</string>
+    <string name="settings_orbit_invert_y">Invert up-down turning of the 3D view</string>
+    <string name="settings_journal_save">Save a full report on the stick</string>
+    <string name="settings_journal_hint">MG4Eye notes by itself what happens in MG4Eye/journal on the stick: gear, indicator, screen shown, errors. This button adds what Android noted. No pictures, no position.</string>
+    <string name="settings_journal_done">Report saved: %1$s</string>
+    <string name="settings_journal_failed">Plug in a USB stick first</string>
 </resources>

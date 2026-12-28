@@ -94,15 +94,16 @@ public final class SettingsBackup {
     /** First start after installing: offers what was saved before. */
     public static void offer(Activity activity) {
         SharedPreferences prefs = UiPrefs.getPrefs(activity);
-        if (asking || prefs.getBoolean(KEY_ANSWERED, false)) return;
+        if (asking) return;
+        if (prefs.getBoolean(KEY_ANSWERED, false)) { CameraOwner.ask(activity); return; }
         asking = true;
         FILES.execute(() -> {
             File place = folder(activity.getApplicationContext()), found = place == null ? null : newest(place);
             MAIN.post(() -> {
                 asking = false;
                 // Without a stick nobody knows whether there is a backup: ask again next time.
-                if (place == null) return;
-                if (found == null) { prefs.edit().putBoolean(KEY_ANSWERED, true).apply(); return; }
+                if (place == null) { CameraOwner.ask(activity); return; }
+                if (found == null) { prefs.edit().putBoolean(KEY_ANSWERED, true).apply(); CameraOwner.ask(activity); return; }
                 // Not in the way of a manoeuvre; the next start asks again.
                 if (activity.isFinishing() || activity.isDestroyed() || SignalService.isReverseActive()) return;
                 ask(activity, found);
@@ -115,7 +116,10 @@ public final class SettingsBackup {
                 .setTitle(fr ? "Reprendre tes réglages ?" : "Restore your settings?")
                 .setMessage((fr ? "Sauvegarde du " : "Saved on ") + date(found) + (fr ? ".\nRéglages, écrans et manœuvres apprises." : ".\nSettings, screens and learned manoeuvres."))
                 .setPositiveButton(fr ? "Reprendre" : "Restore", (d, w) -> restore(activity, found))
-                .setNegativeButton(fr ? "Repartir de zéro" : "Start fresh", (d, w) -> UiPrefs.getPrefs(activity).edit().putBoolean(KEY_ANSWERED, true).apply())
+                .setNegativeButton(fr ? "Repartir de zéro" : "Start fresh", (d, w) -> {
+                    UiPrefs.getPrefs(activity).edit().putBoolean(KEY_ANSWERED, true).apply();
+                    CameraOwner.ask(activity);
+                })
                 .setCancelable(false).show();
     }
 

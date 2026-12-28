@@ -19,6 +19,7 @@ public final class DevRuntimeLog {
         synchronized (LOCK) {
             // SimpleDateFormat is mutable; UI, recorder and takeover worker share this logger.
             String line = TIME_FORMAT.format(new Date()) + "  [" + source + "] " + message;
+            com.drivehub.kamera.log.UsbJournal.add(line);
             LINES.addLast(line);
             while (LINES.size() > MAX_LINES) {
                 LINES.removeFirst();
