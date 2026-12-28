@@ -53,7 +53,7 @@ public final class MosaicController {
     }
     /** @param signedKmh negative in reverse, NaN when unknown @param curvaturePerMm positive right, NaN when unknown */
     public void drive(double signedKmh, double curvaturePerMm, double seconds) {
-        if (state.park != null) park.update(signedKmh, curvaturePerMm * 1000, state.rearCm, seconds);
+        if (state.park != null) park.update(signedKmh, curvaturePerMm * 1000, state.rearCm, state.frontCm, seconds);
     }
     public void parkKind() { ParkSpot s = park.spot(); park.begin(!s.parallel, s.right); }
     public void parkSide() {

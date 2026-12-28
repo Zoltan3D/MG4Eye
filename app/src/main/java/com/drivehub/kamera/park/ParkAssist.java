@@ -10,15 +10,19 @@ import com.drivehub.kamera.steering.VehicleGeometry;
  * why the parking sensors always have the last word. No Android dependency; one thread.
  */
 public final class ParkAssist {
-    public enum Phase { PLACE, ALIGN, STEER_IN, ARC_IN, STEER_STRAIGHT, REVERSE_STRAIGHT, STEER_OUT, ARC_OUT, STEER_FORWARD, ARC_FORWARD, STEER_FINISH, FINISH, DONE, LOST }
+    public enum Phase { PLACE, ALIGN, STEER_IN, ARC_IN, STEER_STRAIGHT, REVERSE_STRAIGHT, STEER_OUT, ARC_OUT, STEER_FORWARD, ARC_FORWARD, STEER_BACK, ARC_BACK, STEER_FINISH, FINISH, DONE, LOST }
     /** Why a space cannot be used from here. */
     public enum Problem { NONE, TOO_SHORT, TOO_CLOSE, TOO_FAR, NOT_ALIGNED }
 
     static final double AXLE_TO_REAR = VehicleGeometry.MG4.rearOverhangMm / 1000, LENGTH = VehicleGeometry.MG4.lengthMm / 1000,
             HALF_WIDTH = VehicleGeometry.MG4.widthMm / 2000, AXLE_TO_NOSE = LENGTH - AXLE_TO_REAR;
     /** Gaps kept to the neighbours while planning and at the rear at the end. */
-    static final double SIDE_GAP = 0.15, REAR_GAP = 0.35;
-    private static final double MAX_ANGLE = Math.toRadians(48), ON_POINT = 0.12, NEAR = 0.11, STOPPED_KMH = 0.4, STRAIGHT = 0.10;
+    static final double REAR_GAP = 0.35, TIGHT_GAP = 0.20;
+    private static final double MAX_ANGLE = Math.toRadians(47), ON_POINT = 0.12, NEAR = 0.11, STOPPED_KMH = 0.4, STRAIGHT = 0.10;
+    /** Room kept to the corners of the neighbouring cars, best first. */
+    private static final double[] SIDE_GAPS = {0.35, 0.30, 0.26, 0.22};
+    private static final double SHORTEST = 5.25;
+    private static final int MAX_MOVES = 7;
     private static final double GIVE_UP_KMH = 12, SENSOR_STOP_CM = 30;
 
     private final double lock;
@@ -31,6 +35,14 @@ public final class ParkAssist {
     private int rearCm = -1;
     /** Angle left when a short space has to be finished by driving forwards; 0 when reversing is enough. */
     private double swing;
+    /** Where the reversing arc would end if it went on to angle zero, see {@link #reversing()}. */
+    private double baseU, baseV;
+    /** Moves planned inside a very short space; 1 when reversing alone is enough. */
+    private int moves = 1, shuffles;
+    private int frontCm = -1;
+    /** For each side gap: moves, angle, u, v, and the length it was worked out for. */
+    private final double[][] plans = new double[SIDE_GAPS.length][5];
+    private double sideGap;
     private static final double[] SWINGS = {0, Math.toRadians(6), Math.toRadians(9), Math.toRadians(12), Math.toRadians(15)};
 
     /** @param maxCurvature full lock at the rear axle, 1/m */
@@ -49,6 +61,7 @@ public final class ParkAssist {
         check();
     }
     public boolean confirm() {
+        shuffles = 0;
         if (phase != Phase.PLACE || problem != Problem.NONE) return false;
         phase = Phase.ALIGN;
         step();
@@ -58,8 +71,9 @@ public final class ParkAssist {
 
     // ---- car ----
     /** @param signedKmh negative in reverse, NaN when unknown @param curvature 1/m, positive right, NaN when unknown */
-    public void update(double signedKmh, double curvature, int rearCm, double seconds) {
+    public void update(double signedKmh, double curvature, int rearCm, int frontCm, double seconds) {
         this.rearCm = rearCm;
+        this.frontCm = frontCm;
         if (!Double.isFinite(signedKmh) || !Double.isFinite(curvature)) {
             if (guiding()) phase = Phase.LOST;
             return;
@@ -95,6 +109,7 @@ public final class ParkAssist {
         switch (phase) {
             case ARC_IN: if (!spot.parallel) return in * needed();
             case STEER_IN: case STEER_FORWARD: case ARC_FORWARD: return in;
+            case STEER_BACK: case ARC_BACK: return -in;
             case ARC_OUT: return -in * needed();
             case STEER_OUT: return -in;
             default: return 0;
@@ -112,13 +127,19 @@ public final class ParkAssist {
         return guiding() && v > STOPPED_KMH && (!moving() || Math.abs(distance) < 0.08 + 0.10 * v);
     }
     public double wheel() { return Math.max(-1, Math.min(1, curvature / lock)); }
-    /** A short space: the end is driven forwards. */
-    public boolean twoMoves() { return swing > 0; }
+    /** Changes of direction needed once reversing starts: 1 for a roomy space. */
+    public int moves() { return moves; }
     public boolean wheelReady() { return wheelAt(wantedWheel()); }
     /** The sensors see something closer than the plan allows. */
-    public boolean obstacle() { return guiding() && distance < 0 && moving() && rearCm > 0 && rearCm < SENSOR_STOP_CM; }
+    public boolean obstacle() {
+        if (!guiding() || !moving() || shuffling()) return false;
+        // In a tight space the plan itself goes closer; there the sensors end each move, see room().
+        double limit = moves > 2 ? 18 : SENSOR_STOP_CM;
+        return distance < 0 && rearCm > 0 && rearCm < limit || frontCm > 0 && frontCm < 15;
+    }
+    private boolean shuffling() { return phase == Phase.ARC_FORWARD || phase == Phase.ARC_BACK; }
     /** A step that is driven, not one where only the wheel turns. */
-    public boolean moving() { return phase == Phase.ALIGN || phase == Phase.ARC_IN || phase == Phase.REVERSE_STRAIGHT || phase == Phase.ARC_OUT || phase == Phase.ARC_FORWARD || phase == Phase.FINISH; }
+    public boolean moving() { return phase == Phase.ALIGN || phase == Phase.ARC_IN || phase == Phase.REVERSE_STRAIGHT || phase == Phase.ARC_OUT || shuffling() || phase == Phase.FINISH; }
 
     /** Corners of the space seen from the present position of the car: forward, right, four times. */
     public double[] spotOutline() { return fromCar(rectangle(0, 0, spot.length, ParkSpot.WIDTH)); }
@@ -163,25 +184,51 @@ public final class ParkAssist {
 
     /** Pose relative to where the reversing arc would end: deeper and further back when a forward move follows. */
     private double[] reversing() { return shift(pose()); }
-    private double[] shift(double[] q) {
-        if (swing == 0) return q;
-        double r = radius(), c = Math.cos(swing), s = Math.sin(swing);
-        return new double[]{q[0] - AXLE_TO_REAR * (c - 1) - HALF_WIDTH * s + r * s, q[1] + 2 * r * (1 - c), q[2]};
+    private double[] shift(double[] q) { return new double[]{q[0] - baseU, q[1] - baseV, q[2]}; }
+    private void plan(double angle, double u, double v, int moves) { swing = angle; baseU = u; baseV = v; this.moves = moves; }
+    /** One forward move at the end, starting with the rear at its usual gap. */
+    private void planSwing(double angle) {
+        double r = radius(), c = Math.cos(angle), n = Math.sin(angle);
+        plan(angle, angle == 0 ? 0 : AXLE_TO_REAR * (c - 1) + HALF_WIDTH * n - r * n, -2 * r * (1 - c), angle == 0 ? 1 : 2);
     }
 
     // ---- geometry ----
     /** The plan keeps a little steering in reserve, to correct with during the last arc. */
     private double radius() { return 1 / (lock * (spot.parallel ? 0.94 : 0.96)); }
 
-    /** Angle between the two arcs and the straight piece joining them, for a car v metres out at angle a. */
-    private static double[] sBend(double v, double a, double r) {
-        double cos = (1 + Math.cos(a) - v / r) / 2, angle = Math.acos(Math.max(-1, Math.min(1, cos))), straight = 0;
-        if (cos >= 1) angle = 0;
-        if (angle > MAX_ANGLE) {
-            angle = MAX_ANGLE;
-            straight = (v - r * (1 + Math.cos(a) - 2 * Math.cos(angle))) / Math.sin(angle);
+    /** Turning in is simply "full lock": there is nothing to aim at with a reserve. */
+    private double inner() { return 1 / (lock * 0.985); }
+
+    /** Angle at which both arcs touch without a straight piece between them. */
+    private double touching(double v, double a, double in) {
+        double r = radius(), cos = (in * Math.cos(a) + r - v) / (in + r);
+        return cos >= 1 ? 0 : Math.acos(Math.max(-1, cos));
+    }
+    /** Straight piece for a given angle between the arcs. */
+    private double join(double v, double a, double in, double angle) {
+        return angle < 0.02 ? 0 : Math.max(0, (v - in * (Math.cos(a) - Math.cos(angle)) - radius() * (1 - Math.cos(angle))) / Math.sin(angle));
+    }
+    private double along(double v, double a, double in, double angle) {
+        return in * (Math.sin(angle) - Math.sin(a)) + join(v, a, in, angle) * Math.cos(angle) + radius() * Math.sin(angle);
+    }
+    /**
+     * Usual path from v metres out at angle a: angle, straight piece, metres along the space. It stays a little flatter
+     * than the shortest one, so that stopping too early or too late can still be made up for on the way.
+     */
+    private double[] sBend(double v, double a) {
+        double in = inner(), angle = Math.max(0, Math.min(MAX_ANGLE, touching(v, a, in) - Math.toRadians(5)));
+        if (angle < a) angle = Math.max(0, a);
+        return new double[]{angle, join(v, a, in, angle), along(v, a, in, angle)};
+    }
+    /** Angle that brings the car to both the right depth and the right place along the kerb from here. */
+    private double aim(double[] q, double in) {
+        double high = touching(q[1], q[2], in), low = Math.max(q[2], Math.toRadians(15));
+        if (high <= low || along(q[1], q[2], in, high) >= q[0]) return high;
+        for (int i = 0; i < 30; i++) {
+            double m = (low + high) / 2;
+            if (along(q[1], q[2], in, m) > q[0]) low = m; else high = m;
         }
-        return new double[]{angle, straight, r * (2 * Math.sin(angle) - Math.sin(a)) + straight * Math.cos(angle)};
+        return (low + high) / 2;
     }
 
     /** Metres to roll straight on before turning in; NaN when no such point is within reach. */
@@ -191,7 +238,7 @@ public final class ParkAssist {
         double low = -5, high = 10;
         for (int i = 0; i < 48; i++) {
             double s = (low + high) / 2;
-            if (q[0] + s * Math.cos(q[2]) - sBend(q[1] + s * Math.sin(q[2]), q[2], r)[2] < 0) low = s; else high = s;
+            if (q[0] + s * Math.cos(q[2]) - sBend(q[1] + s * Math.sin(q[2]), q[2])[2] < 0) low = s; else high = s;
         }
         return low < -4.9 || high > 9.9 ? Double.NaN : (low + high) / 2;
     }
@@ -199,7 +246,7 @@ public final class ParkAssist {
     private void check() {
         double[] q = pose();
         problem = Problem.NONE;
-        swing = 0;
+        planSwing(0);
         if (spot.parallel ? Math.abs(q[2]) > Math.toRadians(20) : q[2] < Math.toRadians(55) || q[2] > Math.toRadians(125)) { problem = Problem.NOT_ALIGNED; return; }
         double s = runUp(q);
         if (spot.parallel) {
@@ -207,59 +254,139 @@ public final class ParkAssist {
             else if (q[1] > 4.5 || !Double.isFinite(s)) problem = Problem.TOO_FAR;
             else {
                 problem = Problem.TOO_SHORT;
-                for (double angle : SWINGS) {
-                    swing = angle;
-                    double run = runUp(shift(q));
-                    if (Double.isFinite(run) && clear(q, run)) { problem = Problem.NONE; return; }
+                if (spot.length < SHORTEST) return;
+                // The widest gap to the neighbours' corners wins unless it costs more than one extra move.
+                int best = 0;
+                double angle = 0, u = 0, v = 0, gap = 0;
+                for (int i = 0; i < SIDE_GAPS.length; i++) {
+                    sideGap = SIDE_GAPS[i];
+                    if (!search(q, i) || best > 0 && moves + 1 >= best) continue;
+                    best = moves; angle = swing; u = baseU; v = baseV; gap = sideGap;
                 }
-                swing = 0;
+                planSwing(0);
+                if (best == 0) return;
+                problem = Problem.NONE;
+                sideGap = gap;
+                plan(angle, u, v, best);
             }
         } else if (!Double.isFinite(s) || s < -5 || s > 10 || q[0] > 11) problem = Problem.TOO_FAR;
         else if (!clear(q, s)) problem = Problem.TOO_CLOSE;
     }
 
+    private boolean search(double[] q, int level) {
+        for (double angle : SWINGS) { planSwing(angle); if (fits(q)) return true; }
+        if (!shuffle(level)) return false;
+        double[] p = plans[level];
+        plan(p[1], p[2], p[3], (int) p[0]);
+        return fits(q);
+    }
+    private boolean fits(double[] q) { double run = runUp(shift(q)); return Double.isFinite(run) && clear(q, run); }
+
+    /**
+     * Very short spaces: leaves the space on paper, forwards and backwards at full lock, and plays it in reverse.
+     * The point where the car gets out is where the reversing arc has to bring it in.
+     */
+    private boolean shuffle(int level) {
+        double[] p = plans[level];
+        if (p[4] == spot.length) return p[0] > 0;
+        p[4] = spot.length;
+        p[0] = 0;
+        double r = radius(), free = spot.length - LENGTH - 2 * TIGHT_GAP;
+        if (free < 0.05) return false;
+        for (int first = 0; first < 2; first++) for (int at = 0; at <= 6; at++) {
+            // u = 0 leaves REAR_GAP behind the car.
+            double u = TIGHT_GAP - REAR_GAP + free * at / 6, v = 0, a = 0;
+            boolean forward = first == 0;
+            for (int n = 0; n < MAX_MOVES; n++, forward = !forward) {
+                if (forward) {
+                    double fu = u, fv = v, fa = a;
+                    while (fa < Math.toRadians(40) && !hits(fu, fv, fa, 0) && !kerb(fv, fa)) { fu += 0.02 * Math.cos(fa); fv += 0.02 * Math.sin(fa); fa += 0.02 / r; }
+                    if (fa >= Math.toRadians(40)) {
+                        if (p[0] == 0 || n + 1 < p[0]) {
+                            p[0] = n + 1; p[1] = a;
+                            p[2] = u - r * Math.sin(a); p[3] = v - r * (1 - Math.cos(a));
+                        }
+                        break;
+                    }
+                }
+                double d = forward ? 0.01 : -0.01, moved = 0;
+                while (moved < 2) {
+                    double nu = u + d * Math.cos(a), nv = v + d * Math.sin(a), na = a + 0.01 / r;
+                    if (hits(nu, nv, na, TIGHT_GAP) || kerb(nv, na)) break;
+                    u = nu; v = nv; a = na; moved += 0.01;
+                }
+                if (moved < 0.05 && n > 0) break;
+            }
+        }
+        return p[0] > 0;
+    }
+    /** The rear wheel would climb the kerb, or the bumper reach far over it. */
+    private static boolean kerb(double v, double a) {
+        return v - HALF_WIDTH * Math.cos(a) < -HALF_WIDTH - 0.12 || v - AXLE_TO_REAR * Math.sin(a) - HALF_WIDTH * Math.cos(a) < -HALF_WIDTH - 0.28;
+    }
+
     /** Runs the whole plan on paper against a car on each side of the space. */
     private boolean clear(double[] q, double s) {
         double r = radius(), u = q[0] + s * Math.cos(q[2]), v = q[1] + s * Math.sin(q[2]), a = q[2], ds = 0.05;
-        double[] bend = spot.parallel ? sBend(shift(new double[]{u, v, a})[1], a, r) : null;
+        double[] bend = spot.parallel ? sBend(shift(new double[]{u, v, a})[1], a) : null;
         double straight = bend == null ? 0 : bend[1];
         boolean out = false, forward = false;
         for (int i = 0; i < 900; i++) {
             double k;
             if (spot.parallel) {
-                if (!out && a < bend[0] - 1e-3) k = -1 / r;
+                if (!out && a < bend[0] - 1e-3) k = -1 / inner();
                 else if (straight > 0) { k = 0; straight -= ds; out = true; }
                 else {
                     out = true;
                     k = 1 / r;
                     if (a <= 0.01) return true;
+                    // The moves inside a very short space were already checked by shuffle().
+                    if (moves > 2 && a <= swing) return true;
                     if (!forward && swing > 0 && a <= swing) { forward = true; ds = -ds; }
                     if (forward) k = -1 / r;
                 }
             } else if (a > 0.01) k = 1 / r;
             else { if (u <= 0) return true; k = 0; }
             u -= ds * Math.cos(a); v -= ds * Math.sin(a); a -= ds * k;
-            if (hits(u, v, a)) return false;
+            if (hits(u, v, a, moves > 2 ? 0.02 : 0)) return false;
         }
         return false;
     }
 
-    private boolean hits(double u, double v, double a) {
+    private boolean hits(double u, double v, double a, double gap) {
         // Neighbours: in front of and behind a kerb space, or on both sides of a bay.
         double rearEnd = -AXLE_TO_REAR - REAR_GAP, frontEnd = rearEnd + spot.length, c = Math.cos(a), s = Math.sin(a);
-        for (int i = 0; i <= 10; i++) for (int side = -1; side <= 1; side += 2) {
-            double l = -AXLE_TO_REAR + LENGTH * i / 10, w = side * HALF_WIDTH, pu = u + l * c - w * s, pv = v + l * s + w * c;
+        for (int i = 0; i <= 20; i++) for (int side = -1; side <= 1; side += 2) {
+            double l = -AXLE_TO_REAR + LENGTH * i / 20, w = side * HALF_WIDTH, pu = u + l * c - w * s, pv = v + l * s + w * c;
             if (spot.parallel) {
-                if (pv < HALF_WIDTH + SIDE_GAP && (pu > frontEnd && pu < frontEnd + 5 || pu < rearEnd - 0.02)) return true;
+                if (pv < HALF_WIDTH + sideGap && (pu > frontEnd - gap && pu < frontEnd + 5 || pu < rearEnd - 0.02 + gap)) return true;
             } else if (Math.abs(pv) > ParkSpot.WIDTH / 2 + 0.15 && pu < frontEnd - 0.35) return true;
         }
         return false;
+    }
+
+    /** Metres left before the neighbour in front or behind. A sensor that sees it beats the estimate. */
+    private double room(boolean ahead) {
+        int cm = ahead ? frontCm : rearCm;
+        if (cm > 0 && cm < 100) return cm / 100.0 - TIGHT_GAP;
+        double[] q = pose();
+        double rearEnd = -AXLE_TO_REAR - REAR_GAP, c = Math.cos(q[2]), side = HALF_WIDTH * Math.abs(Math.sin(q[2]));
+        return ahead ? rearEnd + spot.length - TIGHT_GAP - (q[0] + AXLE_TO_NOSE * c + side) : q[0] - AXLE_TO_REAR * c - side - rearEnd - TIGHT_GAP;
+    }
+
+    /** Straight piece after which one arc ends exactly in the space, as far as the steering allows such an arc. */
+    private double straight(double[] q) {
+        double c = 1 - Math.cos(q[2]), n = Math.max(0.1, Math.sin(q[2])), exact = q[1] * n / Math.max(0.01, c) - q[0];
+        return Math.max((q[1] - 1.12 * radius() * c) / n, Math.min((q[1] - 0.96 * radius() * c) / n, exact));
     }
 
     // ---- guidance ----
     private boolean wheelAt(double wanted) { return wanted == 0 ? Math.abs(wheel()) < STRAIGHT : wheel() * Math.signum(wanted) > Math.abs(wanted) - 0.13; }
     private void go(Phase next) { hold = 1; phase = next; start = 0; distance = 0; }
     private void left(double metres) { distance = metres; start = Math.max(start, Math.abs(metres)); }
+
+    /** Close enough once stopped; while still rolling, only at the point itself. */
+    private static boolean reached(double metres, boolean stopped) { return metres < (stopped ? NEAR : 0.02); }
 
     private void step() {
         boolean stopped = Math.abs(kmh) < STOPPED_KMH;
@@ -285,12 +412,9 @@ public final class ParkAssist {
                         left(-real * Math.max(0, q[2]));
                         if (q[2] < Math.toRadians(1.5)) go(Phase.STEER_FINISH);
                     } else {
-                        // Turn back when the second arc, at full lock, just reaches the space.
-                        double cos = (r - q[1] + real * Math.cos(q[2])) / (r + real), angle = Math.acos(Math.max(-1, Math.min(1, cos)));
-                        boolean join = angle > MAX_ANGLE;
-                        double metres = real * (Math.min(angle, MAX_ANGLE) - q[2]);
+                        double in = k > 0.6 * lock ? real : inner(), angle = aim(q, in), metres = in * (angle - q[2]);
                         left(-Math.max(0, metres));
-                        if (metres < NEAR) go(join ? Phase.STEER_STRAIGHT : Phase.STEER_OUT);
+                        if (reached(metres, stopped)) go(straight(q) > 0.15 ? Phase.STEER_STRAIGHT : Phase.STEER_OUT);
                     }
                     break;
                 case STEER_STRAIGHT:
@@ -298,9 +422,9 @@ public final class ParkAssist {
                     if (wheelAt(0)) go(Phase.REVERSE_STRAIGHT);
                     break;
                 case REVERSE_STRAIGHT: {
-                    double metres = (q[1] - r * (1 - Math.cos(q[2]))) / Math.max(0.1, Math.sin(q[2]));
+                    double metres = straight(q);
                     left(-Math.max(0, metres));
-                    if (metres < NEAR) go(Phase.STEER_OUT);
+                    if (reached(metres, stopped)) go(Phase.STEER_OUT);
                     break;
                 }
                 case STEER_OUT:
@@ -309,18 +433,30 @@ public final class ParkAssist {
                     break;
                 case ARC_OUT: {
                     double metres = real * (q[2] - swing);
+                    if (moves > 2) metres = Math.min(metres, room(false));
                     left(-Math.max(0, metres));
-                    if (metres < (swing > 0 ? NEAR : 0.15)) go(swing > 0 ? Phase.STEER_FORWARD : Phase.STEER_FINISH);
+                    if (swing > 0 ? reached(metres, stopped) : metres < 0.15) go(swing > 0 ? Phase.STEER_FORWARD : Phase.STEER_FINISH);
                     break;
                 }
                 case STEER_FORWARD:
                     distance = 0;
                     if (wheelAt(wantedWheel())) go(Phase.ARC_FORWARD);
                     break;
-                case ARC_FORWARD:
-                    left(real * Math.max(0, q[2]));
-                    if (q[2] < Math.toRadians(2)) go(Phase.STEER_FINISH);
+                case STEER_BACK:
+                    distance = 0;
+                    if (wheelAt(wantedWheel())) go(Phase.ARC_BACK);
                     break;
+                case ARC_FORWARD: case ARC_BACK: {
+                    boolean ahead = phase == Phase.ARC_FORWARD;
+                    double turn = real * Math.max(0, q[2]), metres = Math.min(turn, Math.max(0, room(ahead)));
+                    left(ahead ? metres : -metres);
+                    if (q[2] < Math.toRadians(2)) go(Phase.STEER_FINISH);
+                    else if (metres < 0.05) {
+                        if (++shuffles > 2 * MAX_MOVES) { phase = Phase.LOST; return; }
+                        go(ahead ? Phase.STEER_BACK : Phase.STEER_FORWARD);
+                    }
+                    break;
+                }
                 case STEER_FINISH:
                     distance = 0;
                     if (wheelAt(0)) go(Phase.FINISH);

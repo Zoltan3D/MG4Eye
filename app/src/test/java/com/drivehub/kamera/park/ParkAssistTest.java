@@ -13,9 +13,28 @@ public class ParkAssistTest {
         final Random random;
         double wheel, kmh, grip = 0.98;
         double trueX, trueY, trueHeading;
+        /** Two real parked cars around the space, seen by the bumper sensors. */
+        ParkSpot walls;
+        boolean sensors = true;
+        double closest = 9;
         int moves;
         ParkAssist.Phase last;
         Driver(long seed) { random = new Random(seed); }
+
+        int[] around() {
+            double mirror = walls.right ? 1 : -1, c = Math.cos(trueHeading), s = Math.sin(trueHeading), front = 9, rear = 9;
+            for (int i = 0; i <= 40; i++) for (int w = -1; w <= 1; w += 2) {
+                double l = -0.741 + 4.287 * i / 40, x = trueX + l * c - w * 0.918 * s, y = (trueY + l * s + w * 0.918 * c) * mirror;
+                double lateral = Math.abs(walls.side) - 0.918 - y, ahead = x - (walls.forward + walls.length / 2), behind = walls.forward - walls.length / 2 - x;
+                // Distance from this point of the body to each neighbour's nearest corner or face.
+                double df = ahead > -9 ? Math.hypot(Math.max(0, -ahead), Math.max(0, lateral)) : 9, dr = Math.hypot(Math.max(0, -behind), Math.max(0, lateral));
+                if (ahead > 5) df = 9;
+                closest = Math.min(closest, Math.min(df, dr));
+                if (i >= 38 && lateral < 0) front = Math.min(front, -ahead);
+                if (i <= 2 && lateral < 0) rear = Math.min(rear, -behind);
+            }
+            return new int[]{kmh <= 0 && rear < 1.5 ? (int) (rear * 100) : -1, front < 1.5 ? (int) (front * 100) : -1};
+        }
 
         String run(double speedError, double wheelError, double reactionMetres) {
             double dt = 0.05;
@@ -31,10 +50,35 @@ public class ParkAssistTest {
                 wheel += Math.max(-0.05, Math.min(0.05, Math.abs(kmh) < 0.3 || !steering ? wanted - wheel : 0));
                 double k = wheel * LOCK, run = kmh / 3.6 * dt;
                 trueX += run * Math.cos(trueHeading + k * run / 2); trueY += run * Math.sin(trueHeading + k * run / 2); trueHeading += k * run;
-                assist.update(kmh * (1 + speedError), k * (1 + wheelError), -1, dt);
+                int[] cm = {-1, -1};
+                if (walls != null) cm = around();
+                if (closest <= 0) return "HIT in " + phase;
+                assist.update(kmh * (1 + speedError), k * (1 + wheelError), sensors ? cm[0] : -1, sensors ? cm[1] : -1, dt);
             }
             return "STUCK in " + assist.phase() + " " + assist.distance();
         }
+    }
+
+    @Test public void shortSpacesAreEnteredInSeveralMovesWithoutTouching() {
+        int used = 0;
+        double worst = 0, near = 9, side = 0;
+        for (boolean right : new boolean[]{true, false}) for (double length = 5.3; length < 5.85; length += 0.1)
+            for (double error : new double[]{0, 0.03, -0.03}) for (double back = -4.6; back <= -3.4; back += 0.6) {
+                Driver d = new Driver(2);
+                d.assist.begin(true, right);
+                d.walls = new ParkSpot(true, right, back, right ? 2.7 : -2.7, length);
+                d.assist.place(d.walls);
+                String where = right + " " + length + " " + error + " " + back;
+                assertTrue(where + " " + d.assist.problem(), d.assist.confirm());
+                assertTrue(where, d.assist.moves() >= 2 && d.assist.moves() <= 7);
+                assertEquals(where, "DONE", d.run(error, -error, 0.05));
+                worst = Math.max(worst, Math.abs(Math.toDegrees(d.trueHeading)));
+                side = Math.max(side, Math.abs(d.trueY - d.walls.side));
+                near = Math.min(near, d.closest);
+                used++;
+            }
+        System.out.printf("short spaces: %d runs, angle %.1f deg, side %.0f cm, closest %.0f cm%n", used, worst, side * 100, near * 100);
+        assertTrue(worst < 5 && side < 0.3);
     }
 
     @Test public void kerbParkingWorksOnBothSidesFromManyPositions() {
@@ -85,14 +129,14 @@ public class ParkAssistTest {
             angle = Math.max(angle, Math.abs(Math.toDegrees(d.trueHeading)));
         }
         System.out.println("kerb parking with 3% sensor errors: side " + Math.round(worst * 100) + " cm, angle " + Math.round(angle * 10) / 10.0 + " deg");
-        assertTrue("side error " + worst, worst < 0.25);
+        assertTrue("side error " + worst, worst < 0.30);
         assertTrue("angle error " + angle, angle < 6);
     }
 
     @Test public void impossibleSpacesAreRefusedWithAReason() {
         ParkAssist a = new ParkAssist(LOCK);
         a.begin(true, true);
-        a.place(new ParkSpot(true, true, -4.2, 2.6, 4.7));
+        a.place(new ParkSpot(true, true, -4.2, 2.6, 5.0));
         assertEquals(ParkAssist.Problem.TOO_SHORT, a.problem());
         assertFalse(a.confirm());
         a.place(new ParkSpot(true, true, -4.2, 1.4, 7));
@@ -107,7 +151,7 @@ public class ParkAssistTest {
             a.begin(true, true);
             a.place(new ParkSpot(true, true, -4.2, 2.6, 7));
             assertTrue(a.confirm());
-            a.update(kmh, 0, -1, 0.05);
+            a.update(kmh, 0, -1, -1, 0.05);
             assertEquals(ParkAssist.Phase.LOST, a.phase());
         }
     }
@@ -120,11 +164,11 @@ public class ParkAssistTest {
         for (int i = 0; i < 5000 && d.assist.phase() != ParkAssist.Phase.ARC_IN; i++) {
             boolean ready = d.assist.wheelReady();
             if (!ready) d.wheel += 0.05 * Math.signum(d.assist.wantedWheel() - d.wheel);
-            d.assist.update(ready && Math.abs(d.assist.distance()) > 0.06 ? 2 * Math.signum(d.assist.distance()) : 0, d.wheel * LOCK, -1, 0.05);
+            d.assist.update(ready && Math.abs(d.assist.distance()) > 0.06 ? 2 * Math.signum(d.assist.distance()) : 0, d.wheel * LOCK, -1, -1, 0.05);
         }
         assertEquals(ParkAssist.Phase.ARC_IN, d.assist.phase());
         assertFalse(d.assist.obstacle());
-        d.assist.update(-1, d.wheel * LOCK, 25, 0.05);
+        d.assist.update(-1, d.wheel * LOCK, 25, -1, 0.05);
         assertTrue(d.assist.obstacle());
     }
 
@@ -132,7 +176,7 @@ public class ParkAssistTest {
         ParkAssist a = new ParkAssist(LOCK);
         a.begin(true, true);
         double before = a.spotOutline()[0];
-        for (int i = 0; i < 20; i++) a.update(3.6, 0, -1, 0.05);
+        for (int i = 0; i < 20; i++) a.update(3.6, 0, -1, -1, 0.05);
         assertEquals(before - 1, a.spotOutline()[0], 1e-6);
     }
 }

@@ -201,7 +201,7 @@ public final class ParkPanel {
             case NOT_ALIGNED: return fr ? "Mets-toi parallèle à la rangée" : "Line up with the row first";
             default:
                 String size = a.spot().parallel ? metres(a.spot().length, fr) + (fr ? ", " : ", ") : "";
-                return a.twoMoves() ? size + (fr ? "ça passe, en deux temps" : "it fits, in two moves") : size + (fr ? "ça passe" : "it fits");
+                return a.moves() > 1 ? size + (fr ? "ça passe, en " + a.moves() + " temps" : "it fits, in " + a.moves() + " moves") : size + (fr ? "ça passe" : "it fits");
         }
     }
     /** Title, detail, and a non-null third entry when the driver must stop. */
@@ -215,6 +215,7 @@ public final class ParkPanel {
         switch (a.phase()) {
             case STEER_IN: case STEER_OUT:
                 return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, a.phase() == Phase.STEER_IN ? fr ? "Puis passe en marche arrière" : "Then select reverse" : fr ? "Reste en marche arrière" : "Stay in reverse", null};
+            case STEER_BACK: return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, fr ? "Puis passe en marche arrière" : "Then select reverse", null};
             case STEER_FORWARD: return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, fr ? "Puis passe en D" : "Then select D", null};
             case STEER_STRAIGHT: case STEER_FINISH: return new String[]{fr ? "Remets le volant droit" : "Straighten the wheel", fr ? "Sans avancer ni reculer" : "Without moving", null};
             default:
