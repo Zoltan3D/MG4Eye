@@ -48,6 +48,7 @@ public final class ParkPanel {
             float front = Math.abs(y - py(c, p.forward + p.length / 2)), rear = Math.abs(y - py(c, p.forward - p.length / 2));
             if (Math.abs(x - px(c, p.side)) < 90 * s && Math.min(front, rear) < 42 * s) return front < rear ? Grip.FRONT : Grip.REAR;
         }
+        if (p.leaving) return Grip.NONE;
         // Anywhere else moves the space: a big finger on a small rectangle must not miss.
         return Grip.WHOLE;
     }
@@ -79,18 +80,18 @@ public final class ParkPanel {
         p.fillRound(r[0], r[1], r[2], r[3], 20 * s, 0xFF12161C);
         float x = r[0] + 28 * s, y = r[1];
         if (placing) {
-            p.text(fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+            p.text(a.spot().leaving ? fr ? "Règle les deux bouts sur les voitures" : "Set both ends to the other cars" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
             p.circle(x + 9 * s, y + 104 * s, 9 * s, color);
             p.text(verdict(a, fr), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
-            key(p, button(0, width, height, rail, s), a.spot().parallel ? fr ? "Créneau" : "Kerb" : fr ? "Bataille" : "Bay", false, true, s);
+            key(p, button(0, width, height, rail, s), a.spot().leaving ? fr ? "Sortir" : "Get out" : a.spot().parallel ? fr ? "Créneau" : "Kerb" : fr ? "Bataille" : "Bay", false, true, s);
             key(p, button(1, width, height, rail, s), a.spot().right ? fr ? "À droite" : "Right" : fr ? "À gauche" : "Left", false, true, s);
             key(p, button(2, width, height, rail, s), fr ? "C’est parti" : "Start", true, good, s);
             return;
         }
-        if (a.phase() == Phase.LOST || a.phase() == Phase.DONE) {
-            boolean done = a.phase() == Phase.DONE;
-            p.text(done ? fr ? "C’est garé" : "Parked" : fr ? "Aide arrêtée" : "Help stopped", x, y + 56 * s, 46 * s, true, Painter.LEFT, done ? MosaicChrome.GREEN : MosaicChrome.AMBER);
-            p.text(done ? fr ? "Vérifie les distances, puis mets-toi en P." : "Check the distances, then select P."
+        if (a.phase() == Phase.LOST || a.phase() == Phase.DONE || a.phase() == Phase.FREE) {
+            boolean done = a.phase() != Phase.LOST, free = a.phase() == Phase.FREE;
+            p.text(free ? fr ? "Tu peux y aller" : "You are out" : done ? fr ? "C’est garé" : "Parked" : fr ? "Aide arrêtée" : "Help stopped", x, y + 56 * s, 46 * s, true, Painter.LEFT, done ? MosaicChrome.GREEN : MosaicChrome.AMBER);
+            p.text(free ? fr ? "Angle mort, puis redresse dans ta voie." : "Check your blind spot, then straighten up." : done ? fr ? "Vérifie les distances, puis mets-toi en P." : "Check the distances, then select P."
                     : fr ? "Trop vite, ou position perdue. Continue à la caméra." : "Too fast, or position lost. Go on with the camera.", x, y + 118 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
             key(p, button(2, width, height, rail, s), fr ? "Recommencer" : "Start again", false, true, s);
             return;
@@ -116,13 +117,10 @@ public final class ParkPanel {
         if (space == null) return;
         p.fillPolygon(space, color & 0xFFFFFF | (placing ? 0x3C000000 : 0x24000000));
         p.polyline(space, true, (placing ? 5 : 3.5f) * s, color);
-        if (!placing) { if (goal != null) p.polyline(goal, true, 2.5f * s, 0xB0FFFFFF); return; }
+        if (!placing) { if (!a.spot().leaving && goal != null) p.polyline(goal, true, 2.5f * s, 0xB0FFFFFF); return; }
         ParkSpot q = a.spot();
-        if (q.parallel) for (int end = -1; end <= 1; end += 2) {
-            float x = px(c, q.side), y = py(c, q.forward + end * q.length / 2);
-            p.fillRound(x - 34 * s, y - 13 * s, 68 * s, 26 * s, 13 * s, color);
-            p.polyline(new float[]{x - 12 * s, y, x + 12 * s, y}, false, 4 * s, INK);
-        }
+        if (q.leaving) { ends(p, q, c, color, s); return; }
+        if (q.parallel) ends(p, q, c, color, s);
         float x = Math.max(c[0] + 40 * s, Math.min(c[0] + c[2] - 40 * s, px(c, q.side))), y = py(c, q.forward);
         for (int d = -1; d <= 1; d += 2) {
             p.polyline(new float[]{x - 9 * s, y + d * 17 * s, x, y + d * 26 * s, x + 9 * s, y + d * 17 * s}, false, 4 * s, 0xFFFFFFFF);
@@ -149,6 +147,15 @@ public final class ParkPanel {
             xy = java.util.Arrays.copyOf(out, m);
         }
         return xy.length < 6 ? null : xy;
+    }
+
+    /** Handles on the front and rear edge. */
+    private static void ends(Painter p, ParkSpot q, int[] c, int color, float s) {
+        for (int end = -1; end <= 1; end += 2) {
+            float x = px(c, q.side), y = py(c, q.forward + end * q.length / 2);
+            p.fillRound(x - 34 * s, y - 13 * s, 68 * s, 26 * s, 13 * s, color);
+            p.polyline(new float[]{x - 12 * s, y, x + 12 * s, y}, false, 4 * s, INK);
+        }
     }
 
     private static void key(Painter p, float[] r, String text, boolean main, boolean on, float s) {
@@ -195,11 +202,12 @@ public final class ParkPanel {
     }
     private static String verdict(ParkAssist a, boolean fr) {
         switch (a.problem()) {
-            case TOO_SHORT: return fr ? "Place trop courte : " + metres(a.spot().length, true) : "Too short: " + metres(a.spot().length, false);
+            case TOO_SHORT: if (a.spot().leaving) return fr ? "Trop serré pour sortir sans toucher" : "Too tight to get out without touching"; return fr ? "Place trop courte : " + metres(a.spot().length, true) : "Too short: " + metres(a.spot().length, false);
             case TOO_CLOSE: return fr ? "Tu es trop près de la rangée, écarte-toi" : "Too close to the row, move away";
             case TOO_FAR: return fr ? "La place est trop loin d’ici" : "The space is too far from here";
             case NOT_ALIGNED: return fr ? "Mets-toi parallèle à la rangée" : "Line up with the row first";
             default:
+                if (a.spot().leaving) return a.moves() < 2 ? fr ? "Tu sors du premier coup" : "Out in one move" : fr ? "Tu sors en " + a.moves() + " temps" : "Out in " + a.moves() + " moves";
                 String size = a.spot().parallel ? metres(a.spot().length, fr) + (fr ? ", " : ", ") : "";
                 return a.moves() > 1 ? size + (fr ? "ça passe, en " + a.moves() + " temps" : "it fits, in " + a.moves() + " moves") : size + (fr ? "ça passe" : "it fits");
         }
@@ -216,9 +224,11 @@ public final class ParkPanel {
             case STEER_IN: case STEER_OUT:
                 return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, a.phase() == Phase.STEER_IN ? fr ? "Puis passe en marche arrière" : "Then select reverse" : fr ? "Reste en marche arrière" : "Stay in reverse", null};
             case STEER_BACK: return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, fr ? "Puis passe en marche arrière" : "Then select reverse", null};
-            case STEER_FORWARD: return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, fr ? "Puis passe en D" : "Then select D", null};
+            case OUT_STEER_BACK: return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, fr ? "Puis passe en marche arrière" : "Then select reverse", null};
+            case STEER_FORWARD: case OUT_STEER_FORWARD: return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, fr ? "Puis passe en D" : "Then select D", null};
             case STEER_STRAIGHT: case STEER_FINISH: return new String[]{fr ? "Remets le volant droit" : "Straighten the wheel", fr ? "Sans avancer ni reculer" : "Without moving", null};
             default:
+                if (a.lastMove()) return new String[]{fr ? "Sors doucement" : "Pull out slowly", fr ? "Regarde derrière toi et l’angle mort" : "Look behind you and in your blind spot", null};
                 String go = a.distance() > 0 ? fr ? "Avance doucement" : "Forward slowly" : fr ? "Recule doucement" : "Reverse slowly";
                 return new String[]{go, hold, null};
         }

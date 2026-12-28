@@ -55,10 +55,16 @@ public final class MosaicController {
     public void drive(double signedKmh, double curvaturePerMm, double seconds) {
         if (state.park != null) park.update(signedKmh, curvaturePerMm * 1000, state.rearCm, state.frontCm, seconds);
     }
-    public void parkKind() { ParkSpot s = park.spot(); park.begin(!s.parallel, s.right); }
-    public void parkSide() {
+    /** Kerb, bay, getting out, and round again. */
+    public void parkKind() {
         ParkSpot s = park.spot();
-        park.place(new ParkSpot(s.parallel, !s.right, s.forward, -s.side, s.length));
+        if (s.leaving) park.begin(true, s.right);
+        else if (s.parallel) park.begin(false, s.right);
+        else { park.begin(true, s.right); park.place(ParkSpot.around(s.right, metres(state.frontCm), metres(state.rearCm))); }
+    }
+    private static double metres(int cm) { return cm > 0 && cm < 150 ? cm / 100.0 : -1; }
+    public void parkSide() {
+        park.place(park.spot().otherSide());
     }
     /** The one big button: start, or point at the space again. */
     public void parkGo() { if (park.phase() == ParkAssist.Phase.PLACE) park.confirm(); else park.cancel(); }

@@ -21,6 +21,17 @@ public class ParkAssistTest {
         ParkAssist.Phase last;
         Driver(long seed) { random = new Random(seed); }
 
+        String straightenUp() {
+            double side = walls.right ? 1 : -1;
+            for (int i = 0; i < 400 && trueHeading * side < 0; i++) {
+                double k = side * 0.75 * LOCK;
+                trueX += 0.03 * Math.cos(trueHeading); trueY += 0.03 * Math.sin(trueHeading); trueHeading += 0.03 * k;
+                around();
+                if (closest <= 0) return "HIT";
+            }
+            return trueY * -side > 1.836 ? "OK" : "NOT OUT " + trueY;
+        }
+
         int[] around() {
             double mirror = walls.right ? 1 : -1, c = Math.cos(trueHeading), s = Math.sin(trueHeading), front = 9, rear = 9;
             for (int i = 0; i <= 40; i++) for (int w = -1; w <= 1; w += 2) {
@@ -41,7 +52,7 @@ public class ParkAssistTest {
             for (int i = 0; i < 20000; i++) {
                 ParkAssist.Phase phase = assist.phase();
                 if (phase != last) { moves++; last = phase; }
-                if (phase == ParkAssist.Phase.DONE || phase == ParkAssist.Phase.LOST) return phase.name();
+                if (phase == ParkAssist.Phase.DONE || phase == ParkAssist.Phase.LOST || phase == ParkAssist.Phase.FREE) return phase.name();
                 double wanted = assist.wantedWheel() * grip, distance = assist.distance();
                 boolean steering = !assist.wheelReady();
                 double speed = 0;
@@ -79,6 +90,32 @@ public class ParkAssistTest {
             }
         System.out.printf("short spaces: %d runs, angle %.1f deg, side %.0f cm, closest %.0f cm%n", used, worst, side * 100, near * 100);
         assertTrue(worst < 5 && side < 0.3);
+    }
+
+    @Test public void theCarGetsOutOfAShortSpaceWithoutTouching() {
+        double near = 9;
+        int used = 0, most = 0;
+        for (boolean right : new boolean[]{true, false}) for (double front = 0.3; front < 1.3; front += 0.2) for (double rear = 0.3; rear < 1.3; rear += 0.2)
+            for (double error : new double[]{0, 0.03, -0.03}) for (boolean sensors : new boolean[]{true, false}) {
+                if (front + rear < 0.85) continue;
+                Driver d = new Driver(4);
+                d.sensors = sensors;
+                ParkSpot s = ParkSpot.around(right, front, rear);
+                // The neighbours stand in line with the car, on the kerb side.
+                d.walls = new ParkSpot(true, right, s.forward, right ? 1e-6 : -1e-6, s.length);
+                d.assist.begin(true, right);
+                d.assist.place(s);
+                String where = right + " " + front + " " + rear + " " + error + " " + sensors;
+                assertTrue(where + " " + d.assist.problem(), d.assist.confirm());
+                most = Math.max(most, d.assist.moves());
+                assertEquals(where, "FREE", d.run(error, -error, 0.05));
+                // From here the driver straightens up beside the car in front.
+                String end = d.straightenUp();
+                assertEquals(where, "OK", end);
+                near = Math.min(near, d.closest);
+                used++;
+            }
+        System.out.printf("getting out: %d runs, up to %d moves, closest %.0f cm%n", used, most, near * 100);
     }
 
     @Test public void kerbParkingWorksOnBothSidesFromManyPositions() {
