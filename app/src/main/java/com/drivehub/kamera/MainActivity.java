@@ -30,6 +30,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.TextView;
@@ -127,6 +128,7 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
         parkingSession = nextSession;
         setIntent(intent);
         applyCameraIntent(intent);
+        if (mosaic != null) mosaic.setRoutedCamera(currentVideoIndex);
         if (previewResumed && !SignalService.onParkingActivityShown(parkingSession)) parkingSession = null;
         if(tvStatus!=null)tvStatus.setText(getString(R.string.main_preview_status,cameraLabel(currentVideoIndex)));
         startPreviewIfReady();
@@ -149,10 +151,8 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
             finishAndRemoveTask();
             return;
         }
-        exitFrame = new CameraExitFrame(findViewById(R.id.main), this::finishAndRemoveTask);
-        birdseyeView.prepareForClose(exitFrame::capture);
-        sideCameraPanel.prepareForClose(exitFrame::capture);
-        if (previewRunning) exitFrame.capture(findViewById(R.id.surfaceView));
+        exitFrame = new CameraExitFrame(mosaic, this::finishAndRemoveTask);
+        mosaic.prepareForClose(exitFrame::capture);
         exitFrame.start();
     }
 
@@ -175,6 +175,8 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
     private SurfaceHolder surfaceHolder;
     private SideCameraPanel sideCameraPanel;
     private com.drivehub.kamera.birdseye.BirdseyeView birdseyeView;
+    /** The visible camera screen. The classic views below it stay unattached to any camera. */
+    private com.drivehub.kamera.birdseye.MosaicView mosaic;
     private com.drivehub.kamera.parking.PdcReader pdcReader;
     private com.drivehub.kamera.steering.SteeringReader steeringReader;
     private com.drivehub.kamera.parking.PdcOverlayView pdcOverlay;
@@ -259,6 +261,7 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
             int idx = intent.getIntExtra(SignalService.EXTRA_CAMERA_INDEX, currentVideoIndex);
             if (idx == currentVideoIndex) return;
             currentVideoIndex = idx;
+            if (mosaic != null) mosaic.setRoutedCamera(idx);
             if (tvStatus != null) {
                 tvStatus.setText(getString(R.string.main_preview_status, cameraLabel(currentVideoIndex)));
             }
@@ -341,7 +344,7 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
                 : ACTION_SHOW_CAMERA.equals(getIntent().getAction())
                 ? getIntent().getStringExtra(SignalService.EXTRA_PARKING_SESSION) : null;
         getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
-            @Override public void handleOnBackPressed(){closeFromUser();}
+            @Override public void handleOnBackPressed(){if(mosaic==null||!mosaic.back())closeFromUser();}
         });
         applyCameraIntent(getIntent());
         EdgeToEdge.enable(this);
@@ -355,6 +358,19 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
             return insets;
         });
         AppSystemBars.apply(getWindow());
+
+        ViewGroup root=findViewById(android.R.id.content);
+        mosaic=new com.drivehub.kamera.birdseye.MosaicView(this,new com.drivehub.kamera.birdseye.MosaicView.Host(){
+            @Override public void close(){closeFromUser();}
+            @Override public void settings(){settingsDialog.show();}
+        });
+        findViewById(R.id.main).setVisibility(View.GONE);
+        root.addView(mosaic,new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        ViewCompat.setOnApplyWindowInsetsListener(mosaic,(v,insets)->{
+            Insets bars=AppSystemBars.contentInsets(insets,UiPrefs.isStatusBarVisible(UiPrefs.getPrefs(this)));
+            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
+        });
+        mosaic.setRoutedCamera(currentVideoIndex);
 
         sideCameraPanel = findViewById(R.id.sideCameraPanel);
         birdseyeView = findViewById(R.id.birdseyeView);
@@ -379,8 +395,8 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
                     return camera==CameraIndex.REAR&&towCrop==com.drivehub.kamera.tow.TowModeGeometry.FOCUSED?null:camera;},
                 ()->previewResumed&&previewRunning&&activePreviewCameraIndex==currentVideoIndex
                         ?CameraProbe.previewSinkCaptureAgeMs(activePreviewCameraIndex,CameraProbe.MAIN_ACTIVITY_SINK):-1);
-        pdcReader=new com.drivehub.kamera.parking.PdcReader(this,birdseyeView::setPdcSnapshot);
-        steeringReader=new com.drivehub.kamera.steering.SteeringReader(this,birdseyeView::setSteeringSnapshot);
+        pdcReader=new com.drivehub.kamera.parking.PdcReader(this,mosaic::setPdcSnapshot);
+        steeringReader=new com.drivehub.kamera.steering.SteeringReader(this,mosaic::setSteeringSnapshot);
         SurfaceView surfaceView = findViewById(R.id.surfaceView);
         surfaceHolder = surfaceView.getHolder();
         surfaceHolder.addCallback(this);
@@ -484,11 +500,8 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
                 com.drivehub.kamera.remote.RemoteRecording.state(this, "error", "foreground_start_rejected", "", -1, "");
             }
         }
-        sideCameraPanel.resumeDisplay();
-        birdseyeView.resumeDisplay();
-        cameraGuidelines.resumeDisplay();
+        mosaic.resumeDisplay();
         steeringReader.start();
-        trailerOverlay.resumeDisplay();
         towUiHandler.removeCallbacks(towUiTick);towUiHandler.post(towUiTick);
         startPreviewIfReady();
     }
@@ -503,11 +516,9 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
         SignalService.onMainCameraPaused(this);
         CameraHandoffController.demand("main", false);
         stopPreview();
-        sideCameraPanel.pauseDisplay();
-        birdseyeView.pauseDisplay();
-        cameraGuidelines.pauseDisplay();
         steeringReader.stop();
-        trailerOverlay.pauseDisplay();towUiHandler.removeCallbacks(towUiTick);
+        mosaic.pauseDisplay();
+        towUiHandler.removeCallbacks(towUiTick);
         super.onPause();
     }
 
@@ -621,6 +632,7 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
     }
 
     private void renderRecordingStatus(String status, int activeCameras, int totalCameras, String lastError) {
+        if (mosaic != null) mosaic.setRecording(status);
         if (recordingStatusPill == null || recordingStatusDot == null || tvRecordingStatus == null) return;
         if (status == null || RecordingService.STATUS_OFF.equals(status)) {
             recordingStatusPill.setVisibility(View.GONE);
@@ -739,11 +751,11 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
         // OEM towing disables PDC independently of our camera-only zoom override.
 
         boolean enablePdc=previewResumed&&oemTowMode!=com.drivehub.kamera.tow.TowMode.State.ON;
-        birdseyeView.pdcGeometry().setEnabled(enablePdc);
+        mosaic.setPdcEnabled(enablePdc);
         if(pdcActive!=enablePdc) {
             pdcActive=enablePdc;
-            if(enablePdc) {pdcReader.start();pdcOverlay.resumeDisplay();}
-            else {pdcReader.stop();pdcOverlay.pauseDisplay();}
+            if(enablePdc) pdcReader.start();
+            else pdcReader.stop();
         }
         boolean towAvailable=previewResumed&&currentVideoIndex==CameraIndex.REAR.getVideoIndex()
                 &&com.drivehub.kamera.tow.TowMode.active(mode,oemTowMode);

@@ -1,0 +1,373 @@
+package com.drivehub.kamera.birdseye;
+
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.opengl.GLSurfaceView;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.View;
+import android.widget.FrameLayout;
+
+import com.drivehub.kamera.CameraProbe;
+import com.drivehub.kamera.camera.CameraHandoffController;
+import com.drivehub.kamera.camera.CameraIndex;
+import com.drivehub.kamera.dashcam.RecordingService;
+import com.drivehub.kamera.helper.vehiclesensors.VehicleSpeedReader;
+import com.drivehub.kamera.mosaic.AndroidPainter;
+import com.drivehub.kamera.mosaic.MosaicChrome;
+import com.drivehub.kamera.mosaic.MosaicController;
+import com.drivehub.kamera.mosaic.MosaicScene;
+import com.drivehub.kamera.mosaic.MosaicState;
+import com.drivehub.kamera.mosaic.MosaicTemplate;
+import com.drivehub.kamera.mosaic.TileKind;
+import com.drivehub.kamera.parking.PdcGeometry;
+import com.drivehub.kamera.parking.PdcReader;
+import com.drivehub.kamera.parking.PdcSnapshot;
+import com.drivehub.kamera.settings.UiPrefs;
+import com.drivehub.kamera.signal.SignalService;
+import com.drivehub.kamera.steering.GearSnapshot;
+import com.drivehub.kamera.steering.GuidelinePolicy;
+import com.drivehub.kamera.steering.SteeringGuidance;
+import com.drivehub.kamera.steering.SteeringSnapshot;
+
+import java.nio.ByteBuffer;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+/** The whole camera screen. Cameras and calibration are handled off the UI and GL threads. */
+@SuppressLint("ViewConstructor")
+public final class MosaicView extends FrameLayout {
+    public interface Host { void close(); void settings(); }
+
+    private static final ScheduledThreadPoolExecutor IO = new ScheduledThreadPoolExecutor(1);
+    static { IO.setRemoveOnCancelPolicy(true); }
+    private static final long CHROME_MS = 100, TOAST_MS = 3500;
+
+    private final Host host;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final SharedPreferences prefs;
+    private final Source source = new Source(BirdseyeOwnerIds.next());
+    private final MosaicRenderer renderer = new MosaicRenderer(source);
+    private final GLSurfaceView gl;
+    private final Chrome overlay;
+    private final MosaicChrome chrome = new MosaicChrome();
+    private final MosaicController controller;
+    private final MosaicState state;
+    private final PdcGeometry pdc = new PdcGeometry();
+    private final SteeringGuidance guidance = new SteeringGuidance();
+    private SteeringSnapshot steering = SteeringSnapshot.EMPTY;
+    private ScheduledFuture<?> task;
+    private volatile int generation;
+    private long handoff, toastUntil;
+    private boolean resumed, surfaceReady, blocked, failed, modelRequested;
+    private volatile boolean calibrationMissing;
+    private int routedCamera = CameraIndex.FRONT.getVideoIndex(), lastContext;
+    private String shownToast = "";
+
+    public MosaicView(Context context, Host host) {
+        super(context);
+        this.host = host;
+        setClickable(true);
+        prefs = UiPrefs.getPrefs(context);
+        controller = new MosaicController(new MosaicController.Store() {
+            @Override public String get(String key) { return prefs.getString(key, null); }
+            @Override public void put(String key, String value) { prefs.edit().putString(key, value).apply(); }
+        });
+        state = controller.state;
+        state.french = "fr".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
+        renderer.setPdcGeometry(pdc);
+        gl = new GLSurfaceView(context) {
+            @Override public void surfaceCreated(SurfaceHolder holder) { super.surfaceCreated(holder); surfaceReady = true; if (resumed) startSource(); }
+            @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; stopSource(); super.surfaceDestroyed(holder); }
+        };
+        gl.setEGLContextClientVersion(2);
+        gl.setEGLConfigChooser(new MosaicEglConfig());
+        gl.setRenderer(renderer);
+        gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        addView(gl, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        overlay = new Chrome(context);
+        addView(overlay, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+    }
+
+    // ---- inputs from the activity ----
+    public void setPdcSnapshot(PdcSnapshot snapshot) {
+        pdc.set(snapshot);
+        long now = SystemClock.elapsedRealtime();
+        boolean fresh = snapshot.fresh(now);
+        state.rearCm = fresh ? snapshot.closestCm : -1;
+        state.frontCm = fresh ? snapshot.frontClosestCm : -1;
+        overlay.invalidate();
+    }
+    public void setSteeringSnapshot(SteeringSnapshot snapshot) { steering = snapshot; }
+    public void setPdcEnabled(boolean enabled) { pdc.setEnabled(enabled); if (!enabled) state.rearCm = state.frontCm = -1; }
+    public void setRoutedCamera(int videoIndex) { routedCamera = videoIndex; if (resumed) followVehicle(); }
+    public void setRecording(String status) {
+        if (status == null || RecordingService.STATUS_OFF.equals(status)) state.rec = MosaicState.Rec.OFF;
+        else if (RecordingService.STATUS_RECORDING.equals(status)) state.rec = MosaicState.Rec.RECORDING;
+        else if (RecordingService.STATUS_STARTING.equals(status)) state.rec = MosaicState.Rec.STARTING;
+        else if (RecordingService.STATUS_PAUSED_OEM.equals(status)) state.rec = MosaicState.Rec.PAUSED;
+        else state.rec = MosaicState.Rec.ERROR;
+        overlay.invalidate();
+    }
+    /** @return true if Back only closed a sheet or the arranging mode */
+    public boolean back() {
+        if (state.choosing >= 0) state.choosing = -1;
+        else if (state.editing) controller.leaveEditing();
+        else if (state.zoomed >= 0) state.zoomed = -1;
+        else return false;
+        plan();
+        return true;
+    }
+
+    // ---- lifecycle ----
+    public void resumeDisplay() {
+        if (resumed) return;
+        resumed = true; failed = false; renderer.error = null;
+        controller.opened();
+        CameraHandoffController.demand("mosaic", true);
+        prefs.registerOnSharedPreferenceChangeListener(preferences);
+        applyPreferences();
+        gl.onResume();
+        updateBlocked();
+        followVehicle();
+        plan();
+        if (otherCameraApp()) state.toast = state.french ? "360 Cam est encore installée : les deux apps se disputent les caméras" : "360 Cam is still installed: both apps fight for the cameras";
+        main.post(tick);
+    }
+    private boolean otherCameraApp() {
+        try { getContext().getPackageManager().getPackageInfo("com.drivehub.kamera", 0); return !"com.drivehub.kamera".equals(getContext().getPackageName()); }
+        catch (android.content.pm.PackageManager.NameNotFoundException absent) { return false; }
+    }
+    public void pauseDisplay() {
+        if (!resumed) return;
+        resumed = false;
+        main.removeCallbacks(tick);
+        prefs.unregisterOnSharedPreferenceChangeListener(preferences);
+        CameraHandoffController.demand("mosaic", false);
+        steering = SteeringSnapshot.EMPTY;
+        guidance.reset();
+        gl.onPause();
+        stopSource();
+    }
+    public void prepareForClose(Consumer<SurfaceView> capture) {
+        if (resumed && !blocked && surfaceReady && renderer.displayMask != 0) capture.accept(gl);
+    }
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener preferences = (p, key) -> {
+        if (UiPrefs.KEY_OEM_CAMERA_ACCESS_BLOCKED.equals(key) || UiPrefs.KEY_OEM_AVM_ACTIVE.equals(key)
+                || UiPrefs.KEY_OEM_AVM_COEXIST.equals(key) || UiPrefs.KEY_EXTERNAL_CAMERA_PAUSED.equals(key)) updateBlocked();
+        else applyPreferences();
+    };
+    private void applyPreferences() {
+        renderer.setCarColor(UiPrefs.getBirdseyeCarColor(prefs));
+        renderer.setCloseWalls(state.panels);
+    }
+    private void updateBlocked() {
+        blocked = UiPrefs.isOemCameraAccessBlocked(prefs) || CameraProbe.isOemCameraAccessBlocked();
+        if (blocked) stopSource(); else if (resumed) startSource();
+    }
+
+    /** Follow gear, speed, indicator and sensors; everything the driver sees changes from here without a touch. */
+    private void followVehicle() {
+        long now = SystemClock.elapsedRealtime();
+        GearSnapshot gear = SignalService.guidanceGear();
+        boolean known = gear.gear != 0 && now - gear.readElapsedMs <= 1000, reversing = SignalService.isReverseActive();
+        float kmh = VehicleSpeedReader.readSpeedKmhOrNaN();
+        if (controller.vehicle(known ? gear.gear : 0, reversing, kmh, routedCamera == CameraIndex.LEFT.getVideoIndex(),
+                routedCamera == CameraIndex.RIGHT.getVideoIndex())) plan();
+        SteeringGuidance.Frame frame = guidance.update(steering, gear, resumed && !blocked && !failed, now);
+        renderer.steering.setSolution(frame.wheels, frame.guidanceAvailable, frame.direction);
+        renderer.setGuides(GuidelinePolicy.visible(prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_GUIDES, true),
+                UiPrefs.isParkingGuideSpeedLimitEnabled(prefs), UiPrefs.getParkingGuideSpeedKmh(prefs), SignalService.vehicleMotion(), now),
+                UiPrefs.getParkingGuideWidthMm(prefs));
+        renderer.setSpeedKmh(Float.isFinite(kmh) ? reversing ? -kmh : kmh : 0);
+        if (!PdcReader.pdcWindow()) setPdcSnapshot(PdcSnapshot.EMPTY);
+    }
+
+    private final Runnable tick = new Runnable() {
+        private int count;
+        @Override public void run() {
+            if (!resumed) return;
+            followVehicle();
+            if (lastContext != renderer.contextGeneration) { lastContext = renderer.contextGeneration; failed = false; }
+            if (renderer.error != null && !failed) { failed = true; Log.e("Mosaic", "Renderer failed: " + renderer.error); stopSource(); }
+            if (surfaceReady && !blocked && !failed) startSource();
+            boolean live = SystemClock.elapsedRealtime() - renderer.lastDrawElapsedMs <= 500 && source.ready;
+            CameraHandoffController.ready("mosaic", live && !blocked && !failed && renderer.freshMask != 0, handoff);
+            state.cameras = live ? renderer.displayMask : 0;
+            state.message = message();
+            if (!state.toast.equals(shownToast)) { shownToast = state.toast; toastUntil = SystemClock.elapsedRealtime() + TOAST_MS; }
+            if (!shownToast.isEmpty() && SystemClock.elapsedRealtime() > toastUntil) state.toast = shownToast = "";
+            overlay.invalidate();
+            main.postDelayed(this, CHROME_MS);
+        }
+    };
+
+    private String message() {
+        boolean fr = state.french;
+        if (blocked) return fr ? "La caméra d’origine est active" : "The original camera is active";
+        if (failed) return fr ? "Affichage impossible, referme et rouvre l’app" : "Display failed, close and reopen the app";
+        if (calibrationMissing) return fr ? "Calibration de la voiture introuvable" : "Vehicle calibration not found";
+        return state.cameras == 0 ? fr ? "Ouverture des caméras…" : "Opening cameras…" : "";
+    }
+
+    private void plan() {
+        if (overlay.getWidth() == 0) return;
+        int[][] cells = state.zoomed >= 0 ? new int[][]{chrome.fullCell()} : chrome.cells(state);
+        TileKind[] kinds = new TileKind[cells.length];
+        for (int i = 0; i < kinds.length; i++) kinds[i] = state.layout.tile(state.zoomed >= 0 ? state.zoomed : i);
+        renderer.setPlan(new MosaicRenderer.Plan(kinds, cells, state.reversing));
+        gl.requestRender();
+        overlay.invalidate();
+    }
+
+    // ---- cameras ----
+    private void startSource() {
+        if (!surfaceReady || blocked || task != null && !task.isDone()) return;
+        handoff = CameraHandoffController.generation();
+        int token = ++generation;
+        source.active = true;
+        renderer.invalidateFrames();
+        CalibrationStore store = CalibrationStore.get(getContext());
+        String[] used = {null};
+        if (!modelRequested) {
+            modelRequested = true;
+            IO.execute(() -> {
+                try { renderer.setModel(RivelaAssets.model(getContext().getAssets())); }
+                catch (Exception | OutOfMemoryError error) { modelRequested = false; Log.w("Mosaic", "Car model unavailable, cameras keep working", error); }
+            });
+        }
+        task = IO.scheduleWithFixedDelay(() -> {
+            if (generation != token || !source.active) return;
+            try {
+                BirdseyeCalibration calibration = store.loadVehicle();
+                if (!calibration.sha256.equals(used[0])) {
+                    MosaicRenderer.Surroundings around = MosaicRenderer.prepare(calibration);
+                    if (generation != token) return;
+                    renderer.setSurroundings(around);
+                    used[0] = calibration.sha256;
+                }
+                calibrationMissing = false;
+                source.ready = true;
+                main.post(() -> { if (generation == token) gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY); });
+            } catch (java.io.IOException | RuntimeException error) {
+                if (used[0] == null) calibrationMissing = true;
+                Log.w("Mosaic", "Calibration: " + error.getMessage());
+            }
+            // One failing camera must not stop the others.
+            for (int i = 0; i < 4 && generation == token && source.active; i++) {
+                try { BirdseyeNative.attach(source.owner, i); }
+                catch (RuntimeException error) { Log.w("Mosaic", "Camera " + i, error); }
+            }
+        }, 0, 2, TimeUnit.SECONDS);
+    }
+    private void stopSource() {
+        generation++;
+        source.active = source.ready = false;
+        gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        renderer.invalidateFrames();
+        if (task != null) { task.cancel(false); task = null; }
+        IO.execute(() -> BirdseyeNative.detach(source.owner));
+    }
+
+    private static final class Source implements MosaicRenderer.Frames {
+        final int owner;
+        volatile boolean active, ready;
+        Source(int owner) { this.owner = owner; }
+        @Override public long copy(int camera, ByteBuffer output, long afterUs) { return allowed() ? BirdseyeNative.copy(owner, camera, output, afterUs) : 0; }
+        @Override public long clockUs() { return BirdseyeNative.clockUs(); }
+        @Override public boolean allowed() { return active && ready && !CameraProbe.isOemCameraAccessBlocked(); }
+    }
+
+    // ---- touch and drawing ----
+    @SuppressLint("ClickableViewAccessibility")
+    private final class Chrome extends View {
+        private final AndroidPainter painter = new AndroidPainter();
+        private final GestureDetector gestures;
+        private final ScaleGestureDetector pinch;
+        private int pressed = -1;
+        private boolean onOrbit;
+
+        Chrome(Context context) {
+            super(context);
+            setContentDescription(state.french ? "Caméras" : "Cameras");
+            pinch = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override public boolean onScale(ScaleGestureDetector d) { if (onOrbit) renderer.orbit.zoom(d.getScaleFactor()); return true; }
+            });
+            pinch.setQuickScaleEnabled(false);
+            gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+                @Override public boolean onDown(MotionEvent e) {
+                    MosaicChrome.Hit hit = chrome.hit(state, e.getX(), e.getY());
+                    pressed = hit.action == MosaicChrome.Action.CELL ? hit.index : -1;
+                    onOrbit = pressed >= 0 && !state.editing && state.layout.tile(pressed) == TileKind.ORBIT;
+                    return true;
+                }
+                // Buttons answer at once; only a camera cell waits for a possible second tap.
+                @Override public boolean onSingleTapUp(MotionEvent e) { act(chrome.hit(state, e.getX(), e.getY())); return true; }
+                @Override public boolean onDoubleTap(MotionEvent e) {
+                    if (pressed >= 0 && !state.editing) {
+                        if (onOrbit && state.zoomed >= 0) renderer.orbit.reset();
+                        if (controller.zoom(pressed)) plan();
+                    }
+                    return true;
+                }
+                @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
+                    if (state.editing && state.choosing < 0 && pressed >= 0 && a != null
+                            && Math.hypot(b.getX() - a.getX(), b.getY() - a.getY()) > 24 * getHeight() / 640f) {
+                        state.dragging = pressed; state.dragX = b.getX(); state.dragY = b.getY(); invalidate();
+                    } else if (onOrbit && b.getPointerCount() == 1 && !pinch.isInProgress()) renderer.orbit.rotate(-dx, -dy);
+                    return true;
+                }
+            });
+        }
+        @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) { chrome.size(w, h); plan(); }
+        @Override protected void onDraw(Canvas canvas) { painter.begin(canvas); chrome.draw(painter, state); }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            pinch.onTouchEvent(e);
+            gestures.onTouchEvent(e);
+            int action = e.getActionMasked();
+            if (state.dragging >= 0 && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+                int from = state.dragging;
+                state.dragging = -1;
+                MosaicChrome.Hit hit = chrome.hit(state, e.getX(), e.getY());
+                if (action == MotionEvent.ACTION_UP && hit.action == MosaicChrome.Action.CELL) controller.swap(from, hit.index);
+                plan();
+            }
+            return true;
+        }
+    }
+
+    private void act(MosaicChrome.Hit hit) {
+        switch (hit.action) {
+            case CLOSE: host.close(); return;
+            case SETTINGS: host.settings(); return;
+            case SAVE_EVENT:
+                if (state.rec == MosaicState.Rec.OFF) state.toast = state.french ? "Dashcam arrêtée : active-la dans les réglages" : "Dashcam is off: turn it on in settings";
+                else { RecordingService.triggerEventSaveOrFutureOnly(getContext()); state.toast = state.french ? "Séquence sauvegardée" : "Saving this clip"; }
+                break;
+            case KERB: controller.toggleKerb(); break;
+            case ARRANGE: controller.startEditing(); break;
+            case DONE: controller.leaveEditing(); followVehicle(); break;
+            case RESET: controller.resetLayout(); break;
+            case PANELS: controller.togglePanels(); renderer.setCloseWalls(state.panels); break;
+            case SCENE: controller.editScene(MosaicScene.values()[hit.index]); break;
+            case TEMPLATE: controller.template(MosaicTemplate.values()[hit.index]); break;
+            case CHOICE: controller.choose(TileKind.values()[hit.index]); break;
+            case DISMISS: state.choosing = -1; break;
+            case CELL: if (!state.editing) return; state.choosing = hit.index; break;
+            default: return;
+        }
+        plan();
+    }
+}

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">360 Cam</string>
+    <string name="app_name">Z360</string>
     <string name="shortcut_toggle_digital_rearview">Přepnout digitální zpětné zrcátko</string>
     <string name="shortcut_save_dashcam_event">Uložit událost palubní kamery</string>
     <string name="settings_tab_update">Aktualizace</string>

@@ -8,6 +8,9 @@ import java.util.List;
 /** Shared cached ground geometry and style for orthographic and orbit guidance. */
 final class WheelGuidePass {
     private WheelGuidePath reverse,forward;
+    private float fillOpacity=1;
+    /** Lighter corridor for views where the ground itself must stay readable. */
+    void setFillOpacity(float value){fillOpacity=Math.max(0,Math.min(1,value));}
     void draw(float[] mvp,RivelaScene scene,WheelSteering.Angles angles,WheelGuides.Direction direction,
               WheelGuides.Style style,boolean maskBody,float progress) {
         draw(mvp,scene,angles,direction,style,com.drivehub.kamera.steering.GuidelineWidth.DEFAULT_MM,WheelGuides.Geometry.FRONT_BUMPER,maskBody,progress,1);
@@ -25,6 +28,7 @@ final class WheelGuidePass {
         WheelGuidePath path;
         if(direction==WheelGuides.Direction.REVERSE){if(reverse==null)reverse=new WheelGuidePath();path=reverse;}
         else {if(forward==null)forward=new WheelGuidePath();path=forward;}
+        path.fillOpacity=fillOpacity;
         path.draw(mvp,scene,angles,direction,style,widthMm,geometry,maskBody,progress,opacity);
     }
     void close(){if(reverse!=null)reverse.close();if(forward!=null)forward.close();}
@@ -37,6 +41,7 @@ final class WheelGuidePath {
     private final PdcGroundPass ground=new PdcGroundPass();
     private final WheelGuides geometry=new WheelGuides();
     private final SteeringModel model=new SteeringModel();
+    float fillOpacity=1;
     private RivelaScene cachedScene;
     private double cachedCurvature=Double.NaN;
     private WheelGuides.Direction cachedDirection;
@@ -65,7 +70,9 @@ final class WheelGuidePath {
                 corridorFade=endPlane(corridor);
             }
             float[] reveal=reveal(corridor.boundaries,direction,style,progress);
+            ground.setOpacity(opacity*fillOpacity);
             ground.drawFill(mvp,scene,corridor.triangles,WheelGuides.CORRIDOR_FILL_COLOR,maskBody,END_FADE_MM,corridorFade,reveal);
+            ground.setOpacity(opacity);
             ground.draw(mvp,scene,corridor.boundaries,maskBody,END_FADE_MM,corridorFade,reveal);
         }else {
             List<PdcBars.Bar> paths;

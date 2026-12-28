@@ -11,11 +11,11 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.drivehub.kamera"
+        applicationId "fr.zoltan3d.z360"
         minSdk 28
         targetSdk 36
-        versionCode 83
-        versionName "0.9.10"
+        versionCode 1
+        versionName "0.1.0"
         buildConfigField "boolean", "IS_BETA", "true"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

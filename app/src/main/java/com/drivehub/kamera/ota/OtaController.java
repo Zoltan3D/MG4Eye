@@ -50,6 +50,9 @@ public final class OtaController {
         this.activity = activity;
     }
 
+    /** This fork has no public releases yet; the original channel would replace it with another app. */
+    private static final boolean UPDATES_AVAILABLE = false;
+
     public void setup(
             Dialog settingsDialog,
             TextView updateTag,
@@ -81,6 +84,11 @@ public final class OtaController {
         }
 
         if (updateTag == null) return;
+        if (!UPDATES_AVAILABLE) {
+            updateTag.setVisibility(android.view.View.GONE);
+            if (betaSwitch != null) betaSwitch.setVisibility(android.view.View.GONE);
+            return;
+        }
         renderTagState(updateTag, null, true);
         renderUpdateSection(null, true);
         updateTag.setClickable(true);

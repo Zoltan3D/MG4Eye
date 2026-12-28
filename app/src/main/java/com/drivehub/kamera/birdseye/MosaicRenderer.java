@@ -1,0 +1,485 @@
+package com.drivehub.kamera.birdseye;
+
+import android.opengl.GLES20;
+import android.opengl.GLSurfaceView;
+import android.opengl.GLUtils;
+import android.opengl.Matrix;
+import android.os.SystemClock;
+import com.drivehub.kamera.mosaic.ExposureBalance;
+import com.drivehub.kamera.mosaic.TileKind;
+import com.drivehub.kamera.parking.PdcGeometry;
+import com.drivehub.kamera.steering.WheelGuides;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.nio.ShortBuffer;
+import java.util.Arrays;
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/**
+ * Every view of the screen in one OpenGL surface. The four camera pictures are uploaded once per frame and shared by
+ * all cells, so a second view of the same camera costs almost nothing.
+ */
+public final class MosaicRenderer implements GLSurfaceView.Renderer {
+    /** One frame's worth of cells; replaced as a whole from the UI thread. */
+    public static final class Plan {
+        final TileKind[] kinds;
+        final int[][] rects;
+        final boolean reverse;
+        public Plan(TileKind[] kinds, int[][] rects, boolean reverse) {
+            if (kinds.length != rects.length) throw new IllegalArgumentException("One rectangle per view");
+            this.kinds = kinds.clone(); this.rects = rects.clone(); this.reverse = reverse;
+        }
+    }
+
+    /** Camera pictures: 720x480 UYVY, left/right/front/rear, one monotonic clock. */
+    public interface Frames {
+        /** Copies a picture newer than {@code afterUs} and returns its time, or 0. */
+        long copy(int camera, ByteBuffer destination, long afterUs);
+        long clockUs();
+        boolean allowed();
+    }
+
+    /** Everything derived from one calibration. Immutable. */
+    public static final class Surroundings {
+        final RivelaScene scene;
+        final com.drivehub.kamera.rivela.FisheyeCamera[] cameras;
+        final MosaicGround flat, bowl, close;
+        private Surroundings(BirdseyeCalibration calibration) {
+            scene = new RivelaScene(calibration);
+            scene.validateBowlLenses();
+            cameras = new com.drivehub.kamera.rivela.FisheyeCamera[]{scene.camera(0), scene.camera(1), scene.camera(2), scene.camera(3)};
+            flat = new MosaicGround(cameras, scene.car, RivelaScene.GUIDANCE_FLAT_MM);
+            bowl = new MosaicGround(cameras, scene.car, ORBIT_FLAT_MM);
+            close = new MosaicGround(cameras, scene.car, ORBIT_FLAT_MM, CLOSE_WALL_MM);
+        }
+    }
+
+    /** Flat ground around the car in the 3D view before the wall rises. */
+    static final double ORBIT_FLAT_MM = 3200;
+    /** Usual gap to the neighbour in a marked bay. */
+    static final double CLOSE_WALL_MM = 750;
+    private static final float[] FOG = {0.075f, 0.086f, 0.106f}, SKY = {0.035f, 0.041f, 0.053f};
+
+    private final Frames frames;
+    private final ByteBuffer upload = ByteBuffer.allocateDirect(720 * 480 * 2).order(ByteOrder.nativeOrder());
+    private final long[] capturedUs = new long[4];
+    private final int[] textures = new int[5];
+    private final GuidelineAnimation guideAnimation;
+    private final GuidelineFrame guideFrame = new GuidelineFrame();
+    private final float[] projection = new float[16], view = new float[16], mvp = new float[16];
+
+    public final MosaicOrbit orbit = new MosaicOrbit();
+    public final WheelSteering steering = new WheelSteering();
+    private volatile Plan plan;
+    private volatile Surroundings surroundings;
+    private volatile VehicleModel model;
+    private volatile BirdseyeCarColor color = BirdseyeCarColor.PICCADILLY_BLUE;
+    private volatile PdcGeometry pdc;
+    private volatile boolean guides = true, bodyMask = true;
+    private volatile int guideWidthMm = com.drivehub.kamera.steering.GuidelineWidth.DEFAULT_MM;
+    private volatile float speedKmh;
+    private volatile boolean closeWalls;
+    private volatile int resetGeneration;
+    private int appliedGeneration;
+
+    public volatile int freshMask, displayMask, contextGeneration;
+    public volatile long renderedFrames, lastDrawElapsedMs, lastDrawCpuUs;
+    public volatile String error;
+
+    private int groundProgram, lensProgram, skyProgram, carProgram, skyBuffer, carBuffer, lensIndices, surfaceHeight;
+    private Ground flatGround, orbitGround;
+    private Lens[] lenses = new Lens[0];
+    private Plan lensPlan;
+    private RivelaScene lensScene;
+    private VehicleModel uploadedModel;
+    private VehicleModel.Paint uploadedPaint;
+    private ExposureBalance balance;
+    private RivelaScene balanceScene;
+    private float[] gains = {1, 1, 1, 1};
+    private SoftBandPass bandPass;
+    private WheelGuidePass guidePass;
+    private boolean overlaysFailed;
+    private long previousMs;
+    private double rolling;
+
+    private static final class Ground {
+        final MosaicGround mesh;
+        final int[] buffers = new int[2];
+        Ground(MosaicGround mesh) { this.mesh = mesh; }
+    }
+    private static final class Lens {
+        final MosaicCamera camera;
+        final int[] buffer = new int[1];
+        Lens(MosaicCamera camera) { this.camera = camera; }
+    }
+
+    public MosaicRenderer(Frames frames) { this(frames, GuidelineAnimation.DURATION_MS); }
+    MosaicRenderer(Frames frames, long guideDurationMs) {
+        this.frames = frames;
+        guideAnimation = new GuidelineAnimation(guideDurationMs);
+    }
+
+    public void setPlan(Plan plan) { this.plan = plan; }
+    public void setModel(VehicleModel model) { this.model = model; }
+    public void setCarColor(BirdseyeCarColor color) { this.color = color == null ? BirdseyeCarColor.PICCADILLY_BLUE : color; }
+    public void setPdcGeometry(PdcGeometry pdc) { this.pdc = pdc; }
+    public void setGuides(boolean enabled, int widthMm) {
+        guides = enabled;
+        guideWidthMm = com.drivehub.kamera.steering.GuidelineWidth.validOrDefault(widthMm);
+    }
+    /** The rear bumper mask was drawn from real MG4 pictures; other sources can turn it off. */
+    public void setBodyMask(boolean enabled) { bodyMask = enabled; }
+    /** Never used in reverse, where only plain camera geometry is shown. Tight car park: neighbours stand up beside the car instead of being smeared over the ground. */
+    public void setCloseWalls(boolean enabled) { closeWalls = enabled; }
+    public void setSpeedKmh(float kmh) { speedKmh = Float.isFinite(kmh) ? Math.max(-60, Math.min(60, kmh)) : 0; }
+    public void invalidateFrames() { resetGeneration++; freshMask = 0; displayMask = 0; }
+
+    /** Worker thread: both ground surfaces for one calibration. */
+    public static Surroundings prepare(BirdseyeCalibration calibration) { return new Surroundings(calibration); }
+    public void setSurroundings(Surroundings prepared) { surroundings = prepared; invalidateFrames(); }
+
+    @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+        flatGround = orbitGround = null; lenses = new Lens[0]; lensPlan = null; uploadedModel = null; uploadedPaint = null;
+        bandPass = null; guidePass = null; overlaysFailed = false; error = null; previousMs = 0;
+        guideAnimation.reset(); guideFrame.reset();
+        Arrays.fill(capturedUs, 0); freshMask = displayMask = 0;
+        try {
+            groundProgram = GlPrograms.link(MosaicShaders.GROUND_VERTEX, MosaicShaders.GROUND_FRAGMENT);
+            lensProgram = GlPrograms.link(MosaicShaders.LENS_VERTEX, MosaicShaders.LENS_FRAGMENT);
+            skyProgram = GlPrograms.link(MosaicShaders.SKY_VERTEX, MosaicShaders.SKY_FRAGMENT);
+            carProgram = GlPrograms.link(MosaicShaders.CAR_VERTEX, MosaicShaders.CAR_FRAGMENT);
+            int[] b = new int[3];
+            GLES20.glGenBuffers(3, b, 0);
+            skyBuffer = b[0]; carBuffer = b[1]; lensIndices = b[2];
+            store(GLES20.GL_ARRAY_BUFFER, skyBuffer, floats(new float[]{-1, -1, 1, -1, -1, 1, 1, 1}), 32);
+            short[] idx = MosaicCamera.indices();
+            store(GLES20.GL_ELEMENT_ARRAY_BUFFER, lensIndices, shorts(idx), idx.length * 2);
+            GLES20.glGenTextures(5, textures, 0);
+            int filter = PackedUyvyShader.textureFilter();
+            for (int i = 0; i < 5; i++) {
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + i);
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i]);
+                int f = i < 4 ? filter : GLES20.GL_LINEAR;
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, f);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, f);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+                if (i < 4) GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 360, 480, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null);
+            }
+            GlPrograms.check();
+        } catch (RuntimeException e) { error = String.valueOf(e.getMessage()); }
+        finally { contextGeneration++; }
+    }
+
+    @Override public void onSurfaceChanged(GL10 gl, int width, int height) { surfaceHeight = height; }
+
+    @Override public void onDrawFrame(GL10 gl) {
+        long start = System.nanoTime();
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST);
+        GLES20.glClearColor(0.031f, 0.037f, 0.047f, 1);
+        GLES20.glDepthMask(true);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+        Plan p = plan;
+        Surroundings around = surroundings;
+        if (error != null || p == null || around == null) return;
+        RivelaScene flat = around.scene;
+        try {
+            int generation = resetGeneration;
+            if (generation != appliedGeneration) { Arrays.fill(capturedUs, 0); appliedGeneration = generation; }
+            if (balanceScene != flat) {
+                balance = new ExposureBalance(around.cameras, flat.car);
+                balanceScene = flat;
+            }
+            boolean allowed = frames.allowed();
+            if (allowed) uploadCameras();
+            int fresh = 0, visible = 0, recent = 0;
+            if (allowed && frames.allowed() && generation == resetGeneration) {
+                long now = frames.clockUs();
+                fresh = BirdseyeFrameHealth.freshMask(capturedUs, now);
+                visible = BirdseyeFrameHealth.displayMask(capturedUs, now);
+                recent = BirdseyeFrameHealth.guidanceMask(capturedUs, now);
+            }
+            if (fresh == 15) gains = balance.update();
+            animate(flat, recent);
+            if (lensPlan != p || lensScene != flat) rebuildLenses(p, flat);
+            GLES20.glEnable(GLES20.GL_SCISSOR_TEST);
+            for (int i = 0; i < p.kinds.length; i++) {
+                int[] r = p.rects[i];
+                int y = surfaceHeight - r[1] - r[3];
+                GLES20.glViewport(r[0], y, r[2], r[3]);
+                GLES20.glScissor(r[0], y, r[2], r[3]);
+                float aspect = r[2] / (float) Math.max(1, r[3]);
+                if (p.kinds[i] == TileKind.TOP) drawTop(around, aspect, p.reverse, visible, fresh);
+                else if (p.kinds[i] == TileKind.ORBIT) drawOrbit(around, aspect, p.reverse, visible, fresh);
+                else drawLens(lenses[i], p.kinds[i], flat, visible, recent, fresh);
+            }
+            GLES20.glDisable(GLES20.GL_SCISSOR_TEST);
+            GlPrograms.check();
+            freshMask = fresh; displayMask = visible;
+            renderedFrames++;
+            lastDrawElapsedMs = SystemClock.elapsedRealtime();
+        } catch (RuntimeException e) { error = String.valueOf(e.getMessage()); freshMask = displayMask = 0; }
+        lastDrawCpuUs = (System.nanoTime() - start) / 1000;
+    }
+
+    private void uploadCameras() {
+        for (int i = 0; i < 4; i++) {
+            upload.position(0);
+            long captured = frames.copy(i, upload, capturedUs[i]);
+            if (captured <= capturedUs[i]) continue;
+            upload.position(0);
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + i);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i]);
+            GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, 360, 480, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, upload);
+            balance.measure(i, upload);
+            capturedUs[i] = captured;
+        }
+    }
+
+    private void animate(RivelaScene scene, int recent) {
+        long now = SystemClock.elapsedRealtime();
+        double seconds = previousMs == 0 ? 0 : Math.min(0.1, (now - previousMs) / 1000.0);
+        previousMs = now;
+        rolling = (rolling + speedKmh / 3.6 * seconds / 0.35) % (2 * Math.PI);
+        WheelSteering.Angles angles = steering.angles();
+        WheelGuides.Direction direction = angles.guidanceDirection == null ? WheelGuides.Direction.REVERSE : angles.guidanceDirection;
+        boolean cameraReady = (recent & (direction == WheelGuides.Direction.FORWARD ? 4 : 8)) != 0;
+        guideAnimation.update(guides, angles.guidanceAvailable && cameraReady, direction, now);
+        guideFrame.update(angles, WheelGuides.Style.SIMPLE, guideWidthMm, WheelGuides.Geometry.FRONT_BUMPER, direction, guideAnimation);
+    }
+
+    private void drawTop(Surroundings around, float aspect, boolean reverse, int visible, int fresh) {
+        RivelaScene scene = around.scene;
+        float cx = (float) scene.car.centerX, cy = (float) scene.car.centerY;
+        float height = Math.max((float) scene.car.length + 2500, ((float) scene.car.width + 1700) / aspect), width = height * aspect;
+        // In reverse the free ground belongs behind the car.
+        if (reverse) cy += 520;
+        // Reversed depth range: world Z points down, the roof must win over the ground.
+        Matrix.orthoM(mvp, 0, cx - width / 2, cx + width / 2, cy + height / 2, cy - height / 2, 9000, -9000);
+        flatGround = ground(around.flat, flatGround);
+        drawGround(flatGround, scene, mvp, visible);
+        overlays(mvp, scene, fresh, true);
+        drawCar(scene, mvp, cx, (float) scene.car.centerY + 1500, -9000);
+    }
+
+    private void drawOrbit(Surroundings around, float aspect, boolean reverse, int visible, int fresh) {
+        RivelaScene scene = around.scene;
+        float cx = (float) scene.car.centerX, cy = (float) scene.car.centerY;
+        float[] pose = orbit.values();
+        double yaw = Math.toRadians(pose[0]), pitch = Math.toRadians(pose[1]), distance = pose[2] * (aspect < 1.2 ? 1.2 / Math.max(0.5, aspect) : 1);
+        float ex = cx + (float) (Math.sin(yaw) * Math.cos(pitch) * distance), ey = cy + (float) (Math.cos(yaw) * Math.cos(pitch) * distance),
+                ez = -(float) (Math.sin(pitch) * distance);
+        Matrix.perspectiveM(projection, 0, 36, aspect, 200, 60000);
+        Matrix.setLookAtM(view, 0, ex, ey, ez, cx, cy, -420, 0, 0, -1);
+        Matrix.multiplyMM(mvp, 0, projection, 0, view, 0);
+        sky();
+        orbitGround = ground(closeWalls && !reverse ? around.close : around.bowl, orbitGround);
+        // The bowl winds towards its outside: draw the inside only and look through the near wall.
+        GLES20.glFrontFace(GLES20.GL_CW);
+        GLES20.glEnable(GLES20.GL_CULL_FACE);
+        drawGround(orbitGround, scene, mvp, visible);
+        GLES20.glDisable(GLES20.GL_CULL_FACE);
+        GLES20.glFrontFace(GLES20.GL_CCW);
+        overlays(mvp, scene, fresh, true);
+        drawCar(scene, mvp, ex, ey, ez);
+    }
+
+    private void drawLens(Lens lens, TileKind kind, RivelaScene scene, int visible, int recent, int fresh) {
+        int camera = kind.camera();
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        GLES20.glUseProgram(lensProgram);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + camera);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[camera]);
+        GLES20.glUniform1i(uniform(lensProgram, "tex"), camera);
+        GLES20.glUniform1f(uniform(lensProgram, "uGain"), gains[camera]);
+        GLES20.glUniform1f(uniform(lensProgram, "uLive"), (visible >> camera) & 1);
+        GLES20.glUniform3fv(uniform(lensProgram, "uFog"), 1, FOG, 0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, lens.buffer[0]);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, lensIndices);
+        disableAttributes();
+        attribute(lensProgram, "aLens", 4, 20, 0);
+        attribute(lensProgram, "aUsable", 1, 20, 16);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, MosaicCamera.COLS * MosaicCamera.ROWS * 6, GLES20.GL_UNSIGNED_SHORT, 0);
+        disableAttributes();
+        // Lines over a frozen picture would be a lie.
+        if (((recent >> camera) & 1) != 0 && (kind == TileKind.REAR || kind == TileKind.FRONT))
+            overlays(lens.camera.mvp, scene, kind == TileKind.REAR ? fresh & 8 : fresh & 4, false);
+        else if (((recent >> camera) & 1) != 0 && kind != TileKind.LEFT && kind != TileKind.RIGHT) bodyEdge(lens.camera.mvp, scene, camera == 0 ? -1 : 1);
+    }
+
+    private void overlays(float[] matrix, RivelaScene scene, int fresh, boolean maskBody) {
+        if (overlaysFailed) return;
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        try {
+            if (guideFrame.visible()) {
+                if (guidePass == null) { guidePass = new WheelGuidePass(); guidePass.setFillOpacity(0.38f); }
+                guidePass.draw(matrix, scene, guideFrame, maskBody);
+            }
+            PdcGeometry sensors = pdc;
+            if (sensors != null && sensors.isEnabled() && (fresh & 12) != 0) {
+                if (bandPass == null) bandPass = new SoftBandPass();
+                long now = SystemClock.elapsedRealtime();
+                bandPass.begin(matrix);
+                if ((fresh & 8) != 0) bandPass.bars(sensors.bars(scene.car, now));
+                if ((fresh & 4) != 0) bandPass.bars(sensors.frontBars(scene.car, now));
+                bandPass.end();
+            }
+        } catch (RuntimeException optional) {
+            // Never lose the camera picture because of a decoration.
+            overlaysFailed = true;
+            for (int i = 0; i < 16 && GLES20.glGetError() != GLES20.GL_NO_ERROR; i++) { }
+            android.util.Log.w("Mosaic", "Overlays disabled", optional);
+        }
+        disableAttributes();
+        GLES20.glDisable(GLES20.GL_BLEND);
+    }
+
+    /** Where the widest part of the body stands on the ground, next to the wheels. */
+    private void bodyEdge(float[] matrix, RivelaScene scene, int side) {
+        double x = scene.car.centerX + side * scene.car.width / 2;
+        if (bandPass == null) bandPass = new SoftBandPass();
+        bandPass.begin(matrix);
+        bandPass.band(new double[]{x, scene.car.front(), x, scene.car.centerY, x, scene.car.rear()}, 34, 0xF0FF4B4B, 10);
+        bandPass.end();
+        disableAttributes();
+    }
+
+    private void sky() {
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        disableAttributes();
+        GLES20.glUseProgram(skyProgram);
+        GLES20.glUniform3fv(uniform(skyProgram, "uFog"), 1, FOG, 0);
+        GLES20.glUniform3fv(uniform(skyProgram, "uTop"), 1, SKY, 0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skyBuffer);
+        attribute(skyProgram, "aPos", 2, 8, 0);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    private void drawGround(Ground ground, RivelaScene scene, float[] matrix, int visible) {
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        disableAttributes();
+        GLES20.glUseProgram(groundProgram);
+        GLES20.glUniformMatrix4fv(uniform(groundProgram, "uMvp"), 1, false, matrix, 0);
+        GLES20.glUniform4f(uniform(groundProgram, "uLive"), visible & 1, (visible >> 1) & 1, (visible >> 2) & 1, (visible >> 3) & 1);
+        GLES20.glUniform4fv(uniform(groundProgram, "uGain"), 1, gains, 0);
+        GLES20.glUniform4f(uniform(groundProgram, "uCar"), (float) scene.car.centerX, (float) scene.car.centerY,
+                (float) scene.car.width / 2, (float) scene.car.length / 2);
+        GLES20.glUniform1f(uniform(groundProgram, "uBodyMask"), bodyMask ? 1 : 0);
+        GLES20.glUniform3fv(uniform(groundProgram, "uFog"), 1, FOG, 0);
+        for (int i = 0; i < 4; i++) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + i);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i]);
+            GLES20.glUniform1i(uniform(groundProgram, "tex" + i), i);
+        }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ground.buffers[0]);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ground.buffers[1]);
+        attribute(groundProgram, "aPos", 3, 60, 0);
+        for (int i = 0; i < 4; i++) attribute(groundProgram, "aT" + i, 2, 60, 12 + 8 * i);
+        attribute(groundProgram, "aW", 4, 60, 44);
+        GLES20.glUniform1f(uniform(groundProgram, "uPanel"), 0);
+        GLES20.glDrawElements(GLES20.GL_TRIANGLES, ground.mesh.groundCount, GLES20.GL_UNSIGNED_SHORT, 0);
+        int panels = ground.mesh.indices.length - ground.mesh.groundCount;
+        if (panels > 0) {
+            GLES20.glEnable(GLES20.GL_BLEND);
+            GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            GLES20.glUniform1f(uniform(groundProgram, "uPanel"), 1);
+            GLES20.glDrawElements(GLES20.GL_TRIANGLES, panels, GLES20.GL_UNSIGNED_SHORT, ground.mesh.groundCount * 2);
+            GLES20.glDisable(GLES20.GL_BLEND);
+        }
+        disableAttributes();
+    }
+
+    private Ground ground(MosaicGround mesh, Ground current) {
+        if (current != null && current.mesh == mesh) return current;
+        if (current != null) GLES20.glDeleteBuffers(2, current.buffers, 0);
+        Ground g = new Ground(mesh);
+        GLES20.glGenBuffers(2, g.buffers, 0);
+        store(GLES20.GL_ARRAY_BUFFER, g.buffers[0], floats(mesh.vertices), mesh.vertices.length * 4);
+        store(GLES20.GL_ELEMENT_ARRAY_BUFFER, g.buffers[1], shorts(mesh.indices), mesh.indices.length * 2);
+        return g;
+    }
+
+    private void rebuildLenses(Plan p, RivelaScene scene) {
+        for (Lens lens : lenses) if (lens != null) GLES20.glDeleteBuffers(1, lens.buffer, 0);
+        lenses = new Lens[p.kinds.length];
+        for (int i = 0; i < lenses.length; i++) {
+            int camera = p.kinds[i].camera();
+            if (camera < 0) continue;
+            Lens lens = new Lens(new MosaicCamera(p.kinds[i], scene.camera(camera), scene.car, p.rects[i][2] / (float) Math.max(1, p.rects[i][3])));
+            GLES20.glGenBuffers(1, lens.buffer, 0);
+            store(GLES20.GL_ARRAY_BUFFER, lens.buffer[0], floats(lens.camera.vertices), lens.camera.vertices.length * 4);
+            lenses[i] = lens;
+        }
+        lensPlan = p; lensScene = scene;
+    }
+
+    private void drawCar(RivelaScene scene, float[] matrix, float eyeX, float eyeY, float eyeZ) {
+        VehicleModel car = model;
+        if (car == null) return;
+        if (car != uploadedModel) {
+            FloatBuffer data = car.vertices.duplicate();
+            data.position(0);
+            store(GLES20.GL_ARRAY_BUFFER, carBuffer, data, data.remaining() * 4);
+            uploadedModel = car; uploadedPaint = null;
+        }
+        VehicleModel.Paint paint = car.paint(color);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE4);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[4]);
+        if (paint != uploadedPaint) { GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, paint.atlas, 0); uploadedPaint = paint; }
+        float cx = (float) scene.car.centerX, cy = (float) scene.car.centerY;
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL);
+        GLES20.glDepthMask(true);
+        GLES20.glDisable(GLES20.GL_CULL_FACE);
+        disableAttributes();
+        GLES20.glUseProgram(carProgram);
+        GLES20.glUniform1i(uniform(carProgram, "uAtlas"), 4);
+        GLES20.glUniformMatrix4fv(uniform(carProgram, "uMvp"), 1, false, matrix, 0);
+        GLES20.glUniform3f(uniform(carProgram, "uCenter"), cx, cy, 0);
+        GLES20.glUniform3f(uniform(carProgram, "uEye"), eyeX - cx, eyeY - cy, eyeZ);
+        GLES20.glUniform2f(uniform(carProgram, "uFinish"), paint.metallic, paint.roughness);
+        GLES20.glUniform3f(uniform(carProgram, "uGlow"), 0.55f, 0.65f, 0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, carBuffer);
+        GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, 0);
+        attribute(carProgram, "aPos", 3, 32, 0);
+        attribute(carProgram, "aNormal", 3, 32, 12);
+        attribute(carProgram, "aUv", 2, 32, 24);
+        WheelSteering.Angles angles = steering.angles();
+        for (VehicleModel.Part part : car.parts) {
+            double turn = Math.toRadians(angles.forPart(part.name)), roll = "body".equals(part.name) ? 0 : rolling;
+            GLES20.glUniform3f(uniform(carProgram, "uPivot"), part.pivotX, part.pivotY, part.pivotZ);
+            GLES20.glUniform4f(uniform(carProgram, "uTurn"), (float) Math.cos(turn), (float) Math.sin(turn), (float) Math.cos(roll), (float) Math.sin(roll));
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, part.firstVertex, part.vertexCount);
+        }
+        disableAttributes();
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+    }
+
+    private static void disableAttributes() { for (int i = 0; i < 8; i++) GLES20.glDisableVertexAttribArray(i); }
+    private static int uniform(int program, String name) { return GLES20.glGetUniformLocation(program, name); }
+    private static void attribute(int program, String name, int size, int stride, int offset) {
+        int a = GLES20.glGetAttribLocation(program, name);
+        if (a < 0) return;
+        GLES20.glEnableVertexAttribArray(a);
+        GLES20.glVertexAttribPointer(a, size, GLES20.GL_FLOAT, false, stride, offset);
+    }
+    private static void store(int target, int buffer, java.nio.Buffer data, int bytes) {
+        GLES20.glBindBuffer(target, buffer);
+        GLES20.glBufferData(target, bytes, data, GLES20.GL_STATIC_DRAW);
+    }
+    private static FloatBuffer floats(float[] v) {
+        FloatBuffer b = ByteBuffer.allocateDirect(v.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        b.put(v).flip();
+        return b;
+    }
+    private static ShortBuffer shorts(short[] v) {
+        ShortBuffer b = ByteBuffer.allocateDirect(v.length * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
+        b.put(v).flip();
+        return b;
+    }
+}
