@@ -58,13 +58,13 @@ jobs:
           apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
           mkdir -p dist
           "$apksigner" sign --v4-signing-enabled false --key "$keys/platform.pk8" --cert "$keys/platform.x509.pem" \
-            --out "dist/Z360-${GITHUB_RUN_NUMBER}.apk" app/build/outputs/apk/release/app-release-unsigned.apk
+            --out "dist/MG4Eye-${GITHUB_RUN_NUMBER}.apk" app/build/outputs/apk/release/app-release-unsigned.apk
           "$apksigner" verify --print-certs dist/*.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4.6.2
         with:
-          name: Z360-apk
+          name: MG4Eye-apk
           path: dist/
 
       - name: Upload test reports

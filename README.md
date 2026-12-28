@@ -1,4 +1,4 @@
-# Z360
+# MG4Eye
 
 Application caméra 360° et dashcam pour la MG4 Electric (écran d'origine, Android 9). Gratuite et ouverte, sans lien avec MG ou SAIC.
 
@@ -15,7 +15,7 @@ Application caméra 360° et dashcam pour la MG4 Electric (écran d'origine, And
 
 ## Compiler
 
-Chaque envoi sur GitHub lance les tests et produit un APK signé pour la voiture (onglet *Actions*, fichier `Z360-apk`).
+Chaque envoi sur GitHub lance les tests et produit un APK signé pour la voiture (onglet *Actions*, fichier `MG4Eye-apk`).
 
 ## Origine et licences
 

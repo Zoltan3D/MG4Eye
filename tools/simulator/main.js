@@ -73,7 +73,7 @@ APP.camera=shoot;
 // ---------- the real app ----------
 let turnFrame=0,camUs=1000;const stamps=[0,0,0,0];
 const frames=impl(C.birdseye_2f_MosaicRenderer$Frames,{copy:(i,b,after)=>{if(stamps[i]<=after)return 0;return stamps[i]},clockUs:()=>camUs,allowed:()=>1});
-const saved={get:k=>{try{return localStorage.getItem('z360.'+k)}catch(e){return saved[k]??null}},put:(k,v)=>{saved[k]=v;try{localStorage.setItem('z360.'+k,v)}catch(e){}}};
+const saved={get:k=>{try{return localStorage.getItem('mg4eye.'+k)}catch(e){return saved[k]??null}},put:(k,v)=>{saved[k]=v;try{localStorage.setItem('mg4eye.'+k,v)}catch(e){}}};
 const R=make(C.birdseye_2f_MosaicRenderer,frames);call(R,'onSurfaceCreated',null,null);if(R.f_error)throw new Error(R.f_error);
 call(R,'setBodyMask',0);call(R,'setSurroundings',call(C.birdseye_2f_MosaicRenderer,'prepare',calibration));
 const pdc=make(C.parking_2f_PdcGeometry);call(R,'setPdcGeometry',pdc);const model=make(C.steering_2f_SteeringModel);

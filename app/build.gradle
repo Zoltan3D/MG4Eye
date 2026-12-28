@@ -11,7 +11,7 @@ android {
     }
 
     defaultConfig {
-        applicationId "fr.zoltan3d.z360"
+        applicationId "fr.zoltan3d.mg4eye"
         minSdk 28
         targetSdk 36
         versionCode 1
