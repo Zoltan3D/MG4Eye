@@ -65,7 +65,7 @@ jobs:
 
       # On main the APK goes to the pre-release, which does not count as Actions storage.
       - name: Upload APK
-        if: github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/')
         uses: actions/upload-artifact@v4.6.2
         with:
           name: MG4Eye-apk
@@ -74,14 +74,14 @@ jobs:
 
       # The app in the car looks for the newest release: tag "v" + version, APK and its checksum side by side.
       - name: Publish release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle)"
           (cd dist && sha256sum "MG4Eye-$version.apk" | tee "MG4Eye-$version.apk.sha256")
           gh release create "v$version" dist/* --latest --target "$GITHUB_SHA" \
-            --title "MG4Eye $version" --notes-file "docs/notes/$version.md"
+            --title "MG4Eye $version" --notes ""
 
       - name: Upload test reports
         if: failure()
