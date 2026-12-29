@@ -81,7 +81,7 @@ jobs:
           version="$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle)"
           (cd dist && sha256sum "MG4Eye-$version.apk" | tee "MG4Eye-$version.apk.sha256")
           gh release create "v$version" dist/* --latest --target "$GITHUB_SHA" \
-            --title "MG4Eye $version" --notes ""
+            --title "MG4Eye $version" --notes " "
 
       - name: Upload test reports
         if: failure()
