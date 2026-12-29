@@ -47,7 +47,7 @@ public final class VideosPanel {
         String[] names = fr ? new String[]{"Absence", "Trajets"} : new String[]{"Away", "Drives"};
         for (int i = 0; i < 2; i++) {
             float[] r = tab(i, width, s);
-            p.fillRound(r[0], r[1], r[2], r[3], 20 * s, m.tab == i ? MosaicChrome.ACCENT : MosaicChrome.KEY);
+            p.fillRound(r[0], r[1], r[2], r[3], 20 * s, m.tab == i ? MosaicChrome.accent() : MosaicChrome.KEY);
             p.text(names[i], r[0] + r[2] / 2, r[1] + r[3] / 2, 24 * s, true, Painter.CENTER, m.tab == i ? 0xFF0A1420 : MosaicChrome.TEXT);
         }
         if (pages(m) > 1) for (int i = 0; i < 2; i++) {
@@ -67,7 +67,7 @@ public final class VideosPanel {
         }
         if (!m.phone.isEmpty() && n - m.page * PER_PAGE <= 4) {
             p.text(fr ? "Alertes sur ton téléphone : installe l’app gratuite ntfy et abonne-toi à" : "Alerts on your phone: install the free ntfy app and subscribe to", rail + 16 * s, height - 66 * s, 22 * s, false, Painter.LEFT, MosaicChrome.MUTED);
-            p.text(m.phone, rail + 16 * s, height - 32 * s, 28 * s, true, Painter.LEFT, MosaicChrome.ACCENT);
+            p.text(m.phone, rail + 16 * s, height - 32 * s, 28 * s, true, Painter.LEFT, MosaicChrome.accent());
         }
         if (n == 0) p.text(m.tab == 0 ? fr ? "Rien à regarder" : "Nothing to see" : fr ? "Aucune vidéo pour l’instant" : "No videos yet", rail + (width - rail) / 2, height / 2f, 28 * s, true, Painter.CENTER, MosaicChrome.MUTED);
     }
@@ -97,7 +97,7 @@ String out = k > 0 ? plural(k, fr ? "choc" : "knock") : "";
         card(p, m, e.photo, what, time(m, e.at) + " · " + side + " · " + length(e.seconds, fr), color, level > AbsenceReport.PASSED, r, s);
     }
     private static void clip(Painter p, MosaicState m, Clip c, float[] r, float s) {
-        card(p, m, c.photo, c.saved ? m.french ? "Sauvegardée" : "Saved" : m.french ? "Trajet" : "Drive", time(m, c.at) + " · " + length(c.seconds, m.french), c.saved ? MosaicChrome.ACCENT : 0xFF6B7A8A, c.saved, r, s);
+        card(p, m, c.photo, c.saved ? m.french ? "Sauvegardée" : "Saved" : m.french ? "Trajet" : "Drive", time(m, c.at) + " · " + length(c.seconds, m.french), c.saved ? MosaicChrome.accent() : 0xFF6B7A8A, c.saved, r, s);
     }
     private static void card(Painter p, MosaicState m, String photo, String title, String detail, int color, boolean frame, float[] r, float s) {
         float strip = 72 * s;
@@ -134,7 +134,7 @@ String out = k > 0 ? plural(k, fr ? "choc" : "knock") : "";
         for (int i = 0; i < 3; i++) {
             float[] r = key(i, width, height, rail, s);
             float cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2;
-            p.fillRound(r[0], r[1], r[2], r[3], 22 * s, i == 1 ? MosaicChrome.ACCENT : MosaicChrome.KEY);
+            p.fillRound(r[0], r[1], r[2], r[3], 22 * s, i == 1 ? MosaicChrome.accent() : MosaicChrome.KEY);
             if (i == 1) {
                 if (m.playing) { p.fillRound(cx - 15 * s, cy - 18 * s, 11 * s, 36 * s, 3 * s, 0xFF0A1420); p.fillRound(cx + 4 * s, cy - 18 * s, 11 * s, 36 * s, 3 * s, 0xFF0A1420); }
                 else p.fillPolygon(new float[]{cx - 12 * s, cy - 20 * s, cx + 20 * s, cy, cx - 12 * s, cy + 20 * s}, 0xFF0A1420);
@@ -145,7 +145,7 @@ String out = k > 0 ? plural(k, fr ? "choc" : "knock") : "";
         p.text(clock(m.replayAt), t[0] - 18 * s, cy, 24 * s, true, Painter.RIGHT, MosaicChrome.TEXT);
         p.text(clock(m.replayLength), t[0] + t[2] + 18 * s, cy, 24 * s, false, Painter.LEFT, MosaicChrome.MUTED);
         p.fillRound(t[0], t[1], t[2], t[3], t[3] / 2, MosaicChrome.KEY);
-        p.fillRound(t[0], t[1], t[2] * at, t[3], t[3] / 2, MosaicChrome.ACCENT);
+        p.fillRound(t[0], t[1], t[2] * at, t[3], t[3] / 2, MosaicChrome.accent());
         for (float mark : m.replayMarks) if (m.replayLength > 0) p.fillRound(t[0] + t[2] * (float) (mark / m.replayLength) - 3 * s, cy - 18 * s, 6 * s, 36 * s, 3 * s, MosaicChrome.RED);
         p.circle(t[0] + t[2] * at, cy, 14 * s, 0xFFFFFFFF);
         float w = p.measure(m.replayTitle, 24 * s, true) + 44 * s;

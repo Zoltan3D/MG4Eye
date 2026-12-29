@@ -88,3 +88,4 @@ jobs:
         with:
           name: sast-sarif
           path: '*.sarif'
+          retention-days: 1

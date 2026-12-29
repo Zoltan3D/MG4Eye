@@ -67,6 +67,7 @@ jobs:
         with:
           name: MG4Eye-apk
           path: dist/
+          retention-days: 1
 
       - name: Publish test build
         if: github.ref == 'refs/heads/main'
@@ -83,4 +84,4 @@ jobs:
         with:
           name: unit-test-reports
           path: app/build/reports/tests/
-          retention-days: 7
+          retention-days: 1

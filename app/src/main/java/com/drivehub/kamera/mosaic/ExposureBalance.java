@@ -41,6 +41,13 @@ public final class ExposureBalance {
         return (v * 720 + u) * 2 + 1; // UYVY: luma is the odd byte
     }
 
+    /** Mean luma of the ground around the car, 0 to 235. */
+    public double brightness() {
+        double sum = 0; int n = 0;
+        for (double[] pair : mean) for (double v : pair) if (v > 0) { sum += v; n++; }
+        return n == 0 ? 120 : sum / n;
+    }
+
     public int sampleCount(int corner) { return offsets[corner][0].length; }
 
     /** GL thread, right after a new frame was copied. */

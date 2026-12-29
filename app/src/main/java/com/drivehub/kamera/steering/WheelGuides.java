@@ -30,6 +30,9 @@ public final class WheelGuides {
     public static final double VEHICLE_TRAVEL_MM=3000;
     // Merge axle joins closer than one micrometre to avoid numerical slivers near straight.
     private static final double JOIN_EPS_MM=.001;
+    private double travelMm=VEHICLE_TRAVEL_MM;
+    /** Length of the preview, measured at the rear axle. */
+    public void setTravelMm(double mm){travelMm=Math.max(500,Math.min(6000,mm));}
     private final VehicleGeometry car=VehicleGeometry.MG4;
     private final VehicleSweep sweep=new VehicleSweep(car);
 
@@ -55,8 +58,8 @@ public final class WheelGuides {
             return reverseBumperCorridor(lines(pose,centerX,centerY,direction,width,width,true),pose.curvaturePerMm);
         if(direction==Direction.FORWARD) {
             VehicleSweep.Envelope envelope=geometry==Geometry.FRONT_BUMPER
-                    ?sweep.forward(pose,centerX,centerY,width,VEHICLE_TRAVEL_MM,STEP_MM)
-                    :sweep.forwardAxles(pose,centerX,centerY,width,VEHICLE_TRAVEL_MM,STEP_MM);
+                    ?sweep.forward(pose,centerX,centerY,width,travelMm,STEP_MM)
+                    :sweep.forwardAxles(pose,centerX,centerY,width,travelMm,STEP_MM);
             if(envelope.left.length==0)return EMPTY_CORRIDOR;
             List<PdcBars.Bar> traces=clearanceLines(pose,centerX,centerY,direction,widthMm,geometry);
             List<PdcBars.Bar> edges=new ArrayList<>(2);
@@ -265,7 +268,7 @@ public final class WheelGuides {
             double y=rear?0:frontCorners?car.frontY():-car.wheelbaseMm;
             double travel;
             if(direction==Direction.FORWARD)travel=clearancePreview
-                    ?previewTravel(k,x,y,forwardEndY,-VEHICLE_TRAVEL_MM):-VEHICLE_TRAVEL_MM;
+                    ?previewTravel(k,x,y,forwardEndY,-travelMm):-travelMm;
             else if(frontCorners)travel=reversePreviewTravel(k,x,y);
             else if(k==0)travel=oemEndY(k,side)-y;
             else {
@@ -296,7 +299,7 @@ public final class WheelGuides {
      * travel. Front corners need more arc travel to reach that spatial horizon.
      * Ratio forms of asin/atan retain the straight limit even for subnormal curvature. */
     private double reversePreviewTravel(double k,double x,double y) {
-        return previewTravel(k,x,y,car.rearY(),VEHICLE_TRAVEL_MM);
+        return previewTravel(k,x,y,car.rearY(),travelMm);
     }
     private static double previewTravel(double k,double x,double y,double endY,double previewTravel) {
         double q=Math.abs(k),a=1-k*x,radiusScale=Math.hypot(a,q*y);
@@ -308,9 +311,9 @@ public final class WheelGuides {
 
     /** Longitudinal depth of the corresponding OEM body-side far endpoint, rear-axle reference. */
     double oemEndY(double curvature,int side) {
-        if(curvature==0)return car.rearOverhangMm+OEM_START_OFFSET_MM+OEM_ARC_MM;
+        if(curvature==0)return car.rearOverhangMm+OEM_START_OFFSET_MM+travelMm;
         double transverse=1/Math.abs(curvature)-Math.signum(curvature)*side*car.oemRadiusOffsetMm();
-        double radius=Math.hypot(transverse,car.rearOverhangMm),angle=OEM_ARC_MM/radius;
+        double radius=Math.hypot(transverse,car.rearOverhangMm),angle=travelMm/radius;
         return OEM_START_OFFSET_MM+car.rearOverhangMm*Math.cos(angle)+transverse*Math.sin(angle);
     }
 }

@@ -13,10 +13,17 @@ public final class MosaicController {
     /** Small text store; the car uses the app preferences. */
     public interface Store { String get(String key); void put(String key, String value); }
 
-    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PANELS = "mosaicTightParking", KEY_PARKED = "mosaicParkedKerb", KEY_GLASS = "mosaicGlass", KEY_WAY = "mosaicWay_";
+    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PARKED = "mosaicParkedKerb", KEY_GLASS = "mosaicGlass", KEY_WAY = "mosaicWay_";
     private static final int UNKNOWN = 0, P = 1, R = 2, N = 3;
     public final MosaicState state = new MosaicState();
     private final Store store;
+    public final Tune tune;
+    private static final float SURE_SECONDS = 4;
+    private float sureFor;
+    /** Arrangements before each change: scene and layout. */
+    private final java.util.ArrayList<Object[]> edits = new java.util.ArrayList<>();
+    private MosaicScene lastEdited;
+    private float zoomHold;
     private boolean kerb, left, right;
     private int gear = UNKNOWN;
     /** Last indicator used: usually the side of the space. */
@@ -34,9 +41,9 @@ public final class MosaicController {
 
     public MosaicController(Store store) {
         this.store = store;
-        state.panels = "on".equals(store.get(KEY_PANELS));
-        String see = store.get(KEY_GLASS);
-        state.glass = "2".equals(see) ? 2 : "1".equals(see) ? 1 : 0;
+        tune = new Tune(store);
+        state.tune = tune;
+        state.glass = tune.get(Opt.GLASS);
         String kerbSide = store.get(KEY_PARKED);
         parkedKerb = kerbSide == null ? "" : kerbSide;
         load(MosaicScene.MANUAL);
@@ -56,11 +63,15 @@ public final class MosaicController {
         state.canEdit = !reversing && still && (gear == P || gear == N && kmh >= 0);
         if (state.editing && !state.canEdit) { leaveEditing(); changed = true; }
         if (reversing && changed) { state.zoomed = -1; }
+        if (kerb && kmh > tune.get(Opt.KERB_KMH)) { kerb = false; state.toast = state.french ? "Vue trottoir fermée : tu roules" : "Kerb view closed: you are driving"; }
+        int side = tune.get(Opt.KERB_SIDE);
+        state.kerbRight = side == 1 || side == 0 && !lastLeft;
         changed |= leaving(kmh, still);
         return refresh() | changed | interrupted;
     }
 
-    public void opened() { kerb = false; state.park = null; state.way = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.toast = ""; refresh(); }
+    public void opened() { kerb = false; state.park = null; state.way = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.idle = 0; state.zoomCm = 0; state.toast = tune.on(Opt.SAFETY) ? safety(state.french) : ""; refresh(); }
+    static String safety(boolean french) { return french ? "Regarde aussi autour de toi" : "Look around you as well"; }
 
     public boolean toggleKerb() { kerb = !kerb; state.zoomed = -1; return refresh(); }
 
@@ -94,7 +105,79 @@ public final class MosaicController {
         state.screen = MosaicState.Screen.REPLAY; state.playing = true; state.replayFlat = false; state.replayTitle = title;
         state.replayAt = at; state.replayLength = length; state.replayMarks = marks;
     }
-    public void glass() { state.glass = (state.glass + 1) % 3; store.put(KEY_GLASS, String.valueOf(state.glass)); }
+    public void glass() { tune.set(Opt.GLASS, (state.glass + 1) % 3); state.glass = tune.get(Opt.GLASS); }
+
+    // ---- settings ----
+    public void openTune(Opt.Page page) {
+        if (state.screen != MosaicState.Screen.TUNE) tune.forget();
+        state.screen = MosaicState.Screen.TUNE; state.tunePage = page; state.tuneView = TunePanel.firstView(page); state.tryNight = false; state.sure = false; state.idle = 0;
+        state.zoomed = -1; state.park = null; state.way = null; leaveEditing();
+        // The small screen shows what comes up when the cameras are opened by hand.
+        load(MosaicScene.MANUAL);
+    }
+    /** Everything that only concerns the screen itself; false when the owner has to do it. @param first false while a finger keeps sliding */
+    public boolean tap(MosaicChrome.Hit h, boolean first) {
+        if (h.action != MosaicChrome.Action.RESET && h.action != MosaicChrome.Action.TUNE_RESET) state.sure = false;
+        switch (h.action) {
+            case TUNE_PAGE:
+                if (Opt.Page.values()[h.index] == Opt.Page.OTHER) return false;
+                openTune(Opt.Page.values()[h.index]); return true;
+            case TUNE_SET:
+                Opt o = Opt.values()[h.index];
+                if (first) tune.mark();
+                tune.set(o, h.value);
+                if (o.view != state.tuneView && (o.view != null || state.tuneView != null)) state.tuneView = o.view;
+                state.glass = tune.get(Opt.GLASS); state.idle = 0;
+                // By day nobody would see what this does.
+                if (o == Opt.NIGHT || o == Opt.NIGHT_POWER) state.tryNight = true;
+                return true;
+            case TUNE_TRY: if (h.index == 1) state.tryWheel = h.value; else if (h.index == 2) state.tryCm = h.value; else state.tryNight = h.value == 1; return true;
+            case TUNE_VIEW: state.tuneView = TunePanel.view(h.index); return true;
+            case TUNE_UNDO: tune.undo(); state.glass = tune.get(Opt.GLASS); return true;
+            case TUNE_RESET: if (certain()) { tune.mark(); tune.reset(state.tunePage); state.glass = tune.get(Opt.GLASS); } return true;
+            case TUNE_PROFILE: tune.mark(); tune.profile(h.index); state.idle = 0; return true;
+            case UNDO: undoEdit(); return true;
+            case RESET: if (certain()) resetLayout(); else state.toast = (state.french ? "Remettre d’origine : " : "Back to original: ") + state.scene.label(state.french) + (state.french ? " ? Touche encore" : "? Tap again"); return true;
+            case WAKE: state.idle = 0; return true;
+            default: return false;
+        }
+    }
+    private boolean certain() { boolean go = state.sure; state.sure = !go; sureFor = 0; return go; }
+    public void touched() { state.idle = 0; }
+    /** Time passes: names and buttons fade, a question is withdrawn. @return true when the cells have to be laid out again */
+    public boolean idle(float seconds) {
+        boolean before = state.barHidden();
+        state.idle += seconds;
+        if (state.sure && (sureFor += seconds) > SURE_SECONDS) state.sure = false;
+        return before != state.barHidden();
+    }
+
+    /**
+     * Automatic zoom of the view from above on the last centimetres.
+     * @param rear four sectors from left to right, small numbers are close, below 0: nothing
+     * @return true when a cell changes its view
+     */
+    public boolean nearest(int[] rear, int[] front, float kmh, float seconds) {
+        int was = state.borrowed(), limit = tune.zoomCm();
+        if (state.screen == MosaicState.Screen.TUNE) {
+            boolean show = state.tunePage == Opt.Page.ZOOM && limit > 0 && state.tryCm <= limit;
+            state.zoomCm = show ? state.tryCm : 0; state.zoomFront = false; state.zoomSide = 0.6f;
+            return false;
+        }
+        boolean back = state.reversing, usable = limit > 0 && state.screen == MosaicState.Screen.CAMERAS && state.park == null && !state.editing;
+        int cm = back ? state.rearCm : tune.on(Opt.ZOOM_FRONT) && kmh < 8 && gear != P ? state.frontCm : -1;
+        // A little further out again before it lets go, and never flickering when one reading is missing.
+        boolean close = usable && cm > 0 && cm <= limit + (state.zoomCm > 0 ? 15 : 0);
+        if (close) { state.zoomCm = cm; state.zoomFront = !back; zoomHold = 0; state.zoomSide += (aside(back ? rear : front) - state.zoomSide) * Math.min(1, seconds * 3); }
+        else if (state.zoomCm > 0 && ((zoomHold += seconds) > 0.8f || !usable || state.zoomFront == back)) state.zoomCm = 0;
+        return was != state.borrowed();
+    }
+    private static float aside(int[] sectors) {
+        int best = -1; float sum = 0; int n = 0;
+        for (int v : sectors) if (v > 0 && (best < 0 || v < best)) best = v;
+        for (int i = 0; i < sectors.length; i++) if (sectors[i] == best && best > 0) { sum += i; n++; }
+        return n == 0 ? 0 : (sum / n - 1.5f) / 1.5f;
+    }
 
     // ---- parking help ----
     /** Parked at the kerb and the indicator points to the road: show the way out without a single tap. */
@@ -203,33 +286,45 @@ public final class MosaicController {
     }
 
     private void load(MosaicScene scene) {
-        state.scene = scene; state.zoomed = -1;
+        state.scene = scene; state.zoomed = -1; state.idle = 0;
         state.layout = MosaicLayout.parse(store.get(KEY_LAYOUT + scene.id), scene);
     }
 
     public boolean startEditing() {
         if (!state.canEdit) { state.toast = state.french ? "Mets-toi en P pour réorganiser" : "Select P to arrange the screen"; return false; }
         state.editing = true; state.zoomed = -1; state.choosing = -1; state.dragging = -1;
+        edits.clear(); state.canUndo = false;
+        // Back where the driver was busy last time.
+        if (lastEdited != null) load(lastEdited);
         return true;
     }
 
     /** While arranging, step through the driving situations so each one can be prepared in P. */
-    public void editScene(MosaicScene scene) { if (state.editing) { state.choosing = -1; load(scene); } }
+    public void editScene(MosaicScene scene) { if (state.editing) { state.choosing = -1; lastEdited = scene; load(scene); } }
 
-    public void leaveEditing() { state.editing = false; state.choosing = -1; state.dragging = -1; }
+    public void leaveEditing() { state.editing = false; state.sure = false; state.choosing = -1; state.dragging = -1; }
 
     public void choose(TileKind kind) { apply(state.layout.with(state.choosing, kind)); state.choosing = -1; }
     public void template(MosaicTemplate template) { apply(state.layout.withTemplate(template)); }
     public void swap(int a, int b) { if (a != b) apply(state.layout.swap(a, b)); }
     public void resetLayout() { apply(MosaicLayout.defaultFor(state.scene)); }
-    public void togglePanels() { state.panels = !state.panels; store.put(KEY_PANELS, state.panels ? "on" : "off"); }
 
     private void apply(MosaicLayout wanted) {
         MosaicLayout safe = wanted.safeFor(state.scene);
         if (!safe.format().equals(wanted.format()))
             state.toast = state.french ? "La caméra arrière reste visible en marche arrière" : "The rear camera stays visible in reverse";
+        if (state.editing && !safe.format().equals(state.layout.format())) { edits.add(new Object[]{state.scene, state.layout}); state.canUndo = true; lastEdited = state.scene; }
         state.layout = safe;
         store.put(KEY_LAYOUT + state.scene.id, safe.format());
+    }
+
+    /** One change back, also on another screen than the present one. */
+    public void undoEdit() {
+        if (edits.isEmpty()) return;
+        Object[] last = edits.remove(edits.size() - 1);
+        state.canUndo = !edits.isEmpty();
+        state.choosing = -1; state.scene = (MosaicScene) last[0]; state.layout = (MosaicLayout) last[1]; lastEdited = state.scene;
+        store.put(KEY_LAYOUT + state.scene.id, state.layout.format());
     }
 
     /** Double tap: enlarge a view and back. In reverse only the rear camera may fill the screen. */

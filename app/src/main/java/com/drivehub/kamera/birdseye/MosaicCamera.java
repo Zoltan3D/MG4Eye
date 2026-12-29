@@ -19,7 +19,7 @@ final class MosaicCamera {
         double[] eye = lens.C, target, up;
         double fov; // across the longer side
         boolean mirrored = false;
-        double side = kind.camera() == 0 ? -1 : 1, body = car.centerX + side * car.width / 2;
+        double side = kind.camera() == 0 ? -1 : 1;
         switch (kind) {
             case REAR:
                 target = new double[]{eye[0], eye[1] + 1000, eye[2] + 560}; up = new double[]{0, 0, -1};
@@ -28,12 +28,7 @@ final class MosaicCamera {
                 target = new double[]{eye[0], eye[1] - 1000, eye[2] + 520}; up = new double[]{0, 0, -1}; fov = 122; break;
             case LEFT: case RIGHT:
                 target = new double[]{eye[0] + side * 1000, eye[1], eye[2] + 620}; up = new double[]{0, 0, -1}; fov = 120; break;
-            default:
-                boolean front = kind == TileKind.WHEEL_FL || kind == TileKind.WHEEL_FR;
-                double wheelY = car.centerY + (front ? -1270 : 1458);
-                target = new double[]{body + side * 330, wheelY + (front ? -120 : 60), 0};
-                // Forward stays at the top, like the view from above.
-                up = new double[]{0, -1, front ? -0.2 : 0.2}; fov = front ? 70 : 52;
+            default: throw new IllegalArgumentException("No lens view: " + kind);
         }
         double[] f = unit(target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
         double[] r = cross(f, up); r = unit(r[0], r[1], r[2]);

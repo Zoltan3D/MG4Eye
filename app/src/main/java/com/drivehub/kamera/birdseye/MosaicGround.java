@@ -9,14 +9,11 @@ import com.drivehub.kamera.rivela.FisheyeCamera;
  * along rounded rectangles and denser near the car, so painted lines stay straight close to the bumpers.
  */
 final class MosaicGround {
-    static final int AROUND = 288, RINGS = 72, WALL_COLS = 60, WALL_ROWS = 20;
+    static final int AROUND = 288, RINGS = 72;
     /** Starts under the body edge: rounded corners never leave a black gap. */
     static final double INNER_MM = -260, OUTER_MM = 11000, CORNER_MM = 420, CURVE_MM = 1500;
-    /** Roof line of a tall neighbour, and how far the panels reach past the bumpers. */
-    static final double WALL_TOP_MM = 2050, WALL_PAST_MM = 1500;
     final float[] vertices;
     final short[] indices;
-    /** Indices [0, groundCount) are ground; the rest are the two side panels, drawn on top with transparency. */
     final int groundCount = AROUND * (RINGS - 1) * 6;
     private final FisheyeCamera[] cameras;
     private final CarFrame car;
@@ -24,43 +21,46 @@ final class MosaicGround {
     private int o;
 
     /** Open space: flat ground up to {@code flatMm}, then the bowl. */
-    MosaicGround(FisheyeCamera[] cameras, CarFrame car, double flatMm) { this(cameras, car, flatMm, -1); }
+    MosaicGround(FisheyeCamera[] cameras, CarFrame car, double flatMm) { this(cameras, car, flatMm, false); }
 
     /**
-     * {@code sideMm} >= 0 adds an upright panel at that distance on each side. A camera only knows directions, so a
-     * parked car is smeared over flat ground up to the horizon; on a panel at its real distance it keeps its real size.
+     * {@code street}: like standing in a straight street. Beside the car the ground bends into an upright wall that
+     * runs parallel to the body, so kerbs and house fronts stay straight; in front and behind it rises late and gently.
      */
-    MosaicGround(FisheyeCamera[] cameras, CarFrame car, double flatMm, double sideMm) {
+    MosaicGround(FisheyeCamera[] cameras, CarFrame car, double flatMm, boolean street) {
         this.cameras = cameras;
         this.car = car;
-        boolean panels = sideMm >= 0;
-        int ground = (AROUND + 1) * RINGS, panel = (WALL_COLS + 1) * (WALL_ROWS + 1);
-        vertices = new float[(ground + (panels ? 2 * panel : 0)) * Bowl.STRIDE];
-        indices = new short[groundCount + (panels ? 2 * WALL_COLS * WALL_ROWS * 6 : 0)];
-        double[] at = new double[2];
+        vertices = new float[(AROUND + 1) * RINGS * Bowl.STRIDE];
+        indices = new short[groundCount];
+        double[] at = new double[2], bend = new double[2];
         for (int j = 0; j < RINGS; j++) {
             double t = j / (double) (RINGS - 1), d = INNER_MM + (OUTER_MM - INNER_MM) * Math.pow(t, 1.8);
             double over = Math.max(0, d - flatMm), z = -over * over / (2 * CURVE_MM);
             for (int i = 0; i <= AROUND; i++) {
                 outline(car, d, i / (double) AROUND, at);
-                double seen = 1 - smooth(OUTER_MM * 0.64, OUTER_MM, d);
-                if (panels) {
-                    double past = Math.abs(at[0] - car.centerX) - car.width / 2 - sideMm, ahead = Math.abs(at[1] - car.centerY) - car.length / 2;
-                    seen *= 1 - smooth(0, 450, past) * (1 - smooth(500, 500 + WALL_PAST_MM + Math.max(0, past), ahead));
+                double x = at[0], y = at[1], seen = 1 - smooth(OUTER_MM * 0.64, OUTER_MM, d);
+                if (street) {
+                    double half = car.width / 2, across = x - car.centerX;
+                    wall(Math.abs(across) - half - SIDE_FLAT_MM, bend);
+                    x = car.centerX + Math.signum(across) * (Math.min(Math.abs(across), half + SIDE_FLAT_MM) + bend[0]);
+                    double far = Math.max(0, Math.abs(y - car.centerY) - car.length / 2 - END_FLAT_MM);
+                    z = -bend[1] - far * far / (2 * END_CURVE_MM);
+                    seen *= 1 - smooth(SIDE_TOP_MM * 0.6, SIDE_TOP_MM, bend[1]);
                 }
-                vertex(at[0], at[1], z, seen);
+                vertex(x, y, z, seen);
             }
         }
-        int n = grid(0, 0, RINGS - 1, AROUND, false);
-        for (int side = -1; panels && side <= 1; side += 2) {
-            int first = o / Bowl.STRIDE;
-            double x = car.centerX + side * (car.width / 2 + sideMm), half = car.length / 2 + WALL_PAST_MM;
-            for (int j = 0; j <= WALL_ROWS; j++) for (int i = 0; i <= WALL_COLS; i++) {
-                double up = j / (double) WALL_ROWS, y = 2.0 * i / WALL_COLS - 1;
-                vertex(x + side * 60 * up, car.centerY + y * half, -WALL_TOP_MM * up, (1 - smooth(0.70, 1, up)) * (1 - smooth(0.72, 1, Math.abs(y))));
-            }
-            n = grid(n, first, WALL_ROWS, WALL_COLS, side < 0);
-        }
+        grid(0, 0, RINGS - 1, AROUND, false);
+    }
+
+    /** Flat ground beside the car, radius of the bend and height of the picture on the wall. */
+    static final double SIDE_FLAT_MM = 2100, SIDE_BEND_MM = 1500, SIDE_TOP_MM = 4300, END_FLAT_MM = 3800, END_CURVE_MM = 2600;
+    /** Quarter circle, then nearly upright: {outwards, upwards} after {@code run} mm along the surface. */
+    static void wall(double run, double[] out) {
+        double angle = Math.max(0, run) / SIDE_BEND_MM, last = Math.toRadians(76);
+        double a = Math.min(angle, last), rest = Math.max(0, angle - last) * SIDE_BEND_MM;
+        out[0] = SIDE_BEND_MM * Math.sin(a) + rest * Math.cos(last);
+        out[1] = SIDE_BEND_MM * (1 - Math.cos(a)) + rest * Math.sin(last);
     }
 
     /** First ring at least this far from the body. */

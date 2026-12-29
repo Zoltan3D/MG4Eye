@@ -126,7 +126,7 @@ public final class ParkPanel {
             p.text(metres(distance, fr), x, y + r[3] - 88 * s, 54 * s, true, Painter.LEFT, MosaicChrome.GREEN);
             p.fillRound(x, y + r[3] - 38 * s, room, 14 * s, 7 * s, MosaicChrome.KEY);
             if (progress > 0.02) p.fillRound(x, y + r[3] - 38 * s, room * (float) progress, 14 * s, 7 * s, MosaicChrome.GREEN);
-        } else p.text(fr ? "À l’arrêt, frein appuyé" : "Standing still, brake pressed", x, y + r[3] - 52 * s, 27 * s, true, Painter.LEFT, MosaicChrome.ACCENT);
+        } else p.text(fr ? "À l’arrêt, frein appuyé" : "Standing still, brake pressed", x, y + r[3] - 52 * s, 27 * s, true, Painter.LEFT, MosaicChrome.accent());
         wheel(p, now, want, ready, cx, cy, ring, s);
     }
 
@@ -137,7 +137,7 @@ public final class ParkPanel {
         if (phase == Maneuver.Phase.LEARNING || follow) {
             double[] way = w.way();
             float[] on = screen(top, way);
-            for (int i = 2; i < on.length; i += 2) if (within(top, on, i - 2) && within(top, on, i)) p.polyline(new float[]{on[i - 2], on[i - 1], on[i], on[i + 1]}, false, 6 * s, MosaicChrome.ACCENT);
+            for (int i = 2; i < on.length; i += 2) if (within(top, on, i - 2) && within(top, on, i)) p.polyline(new float[]{on[i - 2], on[i - 1], on[i], on[i + 1]}, false, 6 * s, MosaicChrome.accent());
             float[] goal = follow ? clip(top, screen(top, w.goal())) : null;
             if (goal != null) { p.fillPolygon(goal, 0x3053D68A); p.polyline(goal, true, 4 * s, MosaicChrome.GREEN); }
         }
@@ -156,7 +156,7 @@ public final class ParkPanel {
         int color = MosaicChrome.TEXT;
         switch (phase) {
             case SAVED: title = place + (fr ? " : manœuvre de " : ": manoeuvre of ") + metres(w.learnedMetres(), fr); text = fr ? "Arrête-toi à peu près au même départ." : "Stop at about the same starting place."; go = fr ? "Rejouer" : "Do it again"; break;
-            case LEARNING: title = fr ? "Fais ta manœuvre, je regarde" : "Do your manoeuvre, I am watching"; text = metres(w.learnedMetres(), fr) + (fr ? " appris. Touche quand tu es garé." : " learned. Tap once parked."); go = fr ? "C’est fini" : "Finished"; color = MosaicChrome.ACCENT; break;
+            case LEARNING: title = fr ? "Fais ta manœuvre, je regarde" : "Do your manoeuvre, I am watching"; text = metres(w.learnedMetres(), fr) + (fr ? " appris. Touche quand tu es garé." : " learned. Tap once parked."); go = fr ? "C’est fini" : "Finished"; color = MosaicChrome.accent(); break;
             case LOOKING: title = fr ? "Je reconnais le sol…" : "Looking at the ground…"; text = fr ? "Ne bouge pas." : "Do not move."; go = null; break;
             case FAR: title = fr ? "Je ne reconnais pas l’endroit" : "I do not know this place"; text = fr ? "Approche-toi du départ, à moins de 1,50 m." : "Get within 1.5 m of the start."; go = fr ? "Réessayer" : "Try again"; color = MosaicChrome.AMBER; break;
             case DONE: title = fr ? "C’est garé" : "Parked"; text = fr ? "Vérifie les distances, puis mets-toi en P." : "Check the distances, then select P."; go = "OK"; color = MosaicChrome.GREEN; break;
@@ -223,7 +223,7 @@ public final class ParkPanel {
     }
 
     private static void key(Painter p, float[] r, String text, boolean main, boolean on, float s) {
-        p.fillRound(r[0], r[1], r[2], r[3], 22 * s, main && on ? MosaicChrome.ACCENT : MosaicChrome.KEY);
+        p.fillRound(r[0], r[1], r[2], r[3], 22 * s, main && on ? MosaicChrome.accent() : MosaicChrome.KEY);
         p.text(text, r[0] + r[2] / 2, r[1] + r[3] / 2, 27 * s, true, Painter.CENTER, !on ? 0xFF6B7885 : main ? INK : MosaicChrome.TEXT);
     }
 

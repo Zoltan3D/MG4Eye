@@ -972,6 +972,26 @@ public class SignalService extends Service {
     }
 
     /** Main-thread only. Keep the existing reverse launch and dismissal policy. */
+    private com.drivehub.kamera.parking.PdcReader aheadReader;
+    private final NearOpenPolicy nearOpen = new NearOpenPolicy();
+    /** The front sensors are only asked while the driver wants this and drives forward. */
+    private void watchAhead() {
+        String chosen = UiPrefs.getPrefs(this).getString(com.drivehub.kamera.mosaic.Tune.key(com.drivehub.kamera.mosaic.Opt.OPEN_NEAR), null);
+        int limit = 0;
+        if (chosen != null) try { limit = Integer.parseInt(chosen); } catch (NumberFormatException damaged) { limit = 0; }
+        if (limit > 0 && currentGear == 4 && isParkingAutomationReady()) {
+            if (aheadReader != null) return;
+            int cm = limit;
+            aheadReader = new com.drivehub.kamera.parking.PdcReader(this, sample -> {
+                if (nearOpen.onSample(cm, sample.fresh(SystemClock.elapsedRealtime()) ? sample.frontClosestCm : -1,
+                        VehicleSpeedReader.readSpeedKmhOrNaN(), currentGear == 4, MainActivity.isMainVisible()) && isParkingAutomationReady())
+                    openAutomaticParking(CameraIndex.FRONT, "obstacle ahead");
+            });
+            aheadReader.start();
+        } else stopAhead();
+    }
+    private void stopAhead() { if (aheadReader != null) { aheadReader.close(); aheadReader = null; } }
+
     private void updateReverseLaunch() {
         shortcuts.checkAccess();
         if(reverseForeground!=null)reverseForeground.vehicleSample(guidanceGear);
@@ -1006,6 +1026,7 @@ public class SignalService extends Service {
                     .putExtra(EXTRA_PARK_CLOSE_TRANSITION, close.transition));
         }
         configureParkingAutomation();
+        watchAhead();
         boolean ready = isParkingAutomationReady();
         if (!ready) cancelParkingAutomation("camera access unavailable");
         if (parkingAutomation.onGear(ready,
@@ -1570,6 +1591,7 @@ public class SignalService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        stopAhead();
         mainHandler.removeCallbacks(usbCheck);
         shortcuts.close();
         if(trailerRuntime!=null){trailerRuntime.close();trailerRuntime=null;}

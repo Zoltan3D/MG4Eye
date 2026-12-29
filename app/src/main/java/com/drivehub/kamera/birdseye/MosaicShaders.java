@@ -6,6 +6,9 @@ import com.drivehub.kamera.rivela.BowlShaders;
 final class MosaicShaders {
     private MosaicShaders() {}
 
+    /** Brighter at night: dark parts gain most, lamps do not burn out. */
+    private static final String LIFT = "vec3 lift(vec3 c){return c*(1.0+uNight)/(1.0+uNight*c);}";
+
     static final String GROUND_VERTEX =
             "uniform mat4 uMvp;attribute vec3 aPos;attribute vec2 aT0,aT1,aT2,aT3;attribute vec4 aW;"
             + "varying vec2 t0,t1,t2,t3,g;varying vec4 w;"
@@ -13,9 +16,9 @@ final class MosaicShaders {
 
     /** Bowl painted by the four cameras, evened out in brightness, with a soft shadow under the car. */
     static final String GROUND_FRAGMENT = BowlShaders.PRECISION
-            + "uniform sampler2D tex0,tex1,tex2,tex3;uniform vec4 uLive,uGain,uCar;uniform float uBodyMask,uPanel,uKeep,uShade;uniform vec3 uFog;"
+            + "uniform sampler2D tex0,tex1,tex2,tex3;uniform vec4 uLive,uGain,uCar;uniform float uBodyMask,uKeep,uShade,uNight,uHatch;uniform vec3 uFog;"
             + "varying vec2 t0,t1,t2,t3,g;varying vec4 w;\n"
-            + PackedUyvyShader.SAMPLING + BirdseyeRearMask.GLSL
+            + PackedUyvyShader.SAMPLING + BirdseyeRearMask.GLSL + LIFT
             + "void main(){vec4 k=max(w,vec4(0.0))*uLive;vec2 s=vec2(720.0,480.0);"
             + "if(uBodyMask>0.5)k.w*=rearBodyVisibility(t3*s);"
             + "vec3 c=vec3(0.0);float sum=dot(k,vec4(1.0));"
@@ -23,30 +26,32 @@ final class MosaicShaders {
             + "if(k.y>0.002)c+=k.y*uGain.y*camera(tex1,t1*s);"
             + "if(k.z>0.002)c+=k.z*uGain.z*camera(tex2,t2*s);"
             + "if(k.w>0.002)c+=k.w*uGain.w*camera(tex3,t3*s);"
-            + "c=sum>0.004?c/sum:uFog;float seen=min(1.0,sum);if(uPanel<0.5)c=mix(uFog,c,seen);"
+            + "c=sum>0.004?c/sum:uFog;float seen=min(1.0,sum);c=mix(uFog,uKeep>0.5?c:lift(c),seen);"
             // Filling the memory of the ground: only what a camera really sees.
             + "if(uKeep>0.5){if(seen<0.6)discard;gl_FragColor=vec4(c,1.0);return;}"
             // Metres keep the distance inside mediump range.
             + "vec2 q=(abs(g-uCar.xy)-uCar.zw)*0.001+0.30;"
             + "float d=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-0.30;"
-            + "if(uPanel<0.5)c*=1.0-uShade*(1.0-smoothstep(-0.10,0.34,d));"
-            + "gl_FragColor=vec4(c,uPanel>0.5?seen:1.0);}";
+            + "c*=1.0-uShade*(1.0-smoothstep(-0.10,0.34,d));"
+            // Stripes every 24 cm where no camera has a picture.
+            + "if(uHatch>0.5&&seen<0.5&&d>0.02){float s=fract((g.x+g.y)*0.001*4.0);c=mix(vec3(0.10,0.115,0.135),vec3(0.46,0.49,0.53),step(0.5,s));}"
+            + "gl_FragColor=vec4(c,1.0);}";
 
     /** The remembered ground under the car. */
     static final String MEMORY_VERTEX =
             "uniform mat4 uMvp;uniform vec3 uU,uV;attribute vec2 aPos;varying vec2 uv;"
             + "void main(){gl_Position=uMvp*vec4(aPos,0.0,1.0);uv=vec2(dot(uU,vec3(aPos,1.0)),dot(uV,vec3(aPos,1.0)));}";
     static final String MEMORY_FRAGMENT = BowlShaders.PRECISION
-            + "uniform sampler2D tex;uniform vec3 uFog;uniform float uShade;varying vec2 uv;"
-            + "void main(){vec4 c=texture2D(tex,uv);gl_FragColor=vec4(mix(uFog,c.rgb,c.a)*(1.0-uShade*0.6),1.0);}";
+            + "uniform sampler2D tex;uniform vec3 uFog;uniform float uShade,uNight;varying vec2 uv;" + LIFT
+            + "void main(){vec4 c=texture2D(tex,uv);gl_FragColor=vec4(mix(uFog,lift(c.rgb),c.a)*(1.0-uShade*0.6),1.0);}";
 
     static final String LENS_VERTEX =
             "attribute vec4 aLens;attribute float aUsable;varying vec2 uv,p;varying float usable;"
             + "void main(){gl_Position=vec4(aLens.xy,0.0,1.0);p=aLens.xy;uv=aLens.zw;usable=aUsable;}";
     static final String LENS_FRAGMENT = BowlShaders.PRECISION
-            + "uniform sampler2D tex;uniform float uGain,uLive;uniform vec3 uFog;varying vec2 uv,p;varying float usable;\n"
-            + PackedUyvyShader.SAMPLING
-            + "void main(){vec3 c=uFog;if(uLive>0.5&&usable>0.01){c=mix(uFog,uGain*camera(tex,uv*vec2(720.0,480.0)),usable);}"
+            + "uniform sampler2D tex;uniform float uGain,uLive,uNight;uniform vec3 uFog;varying vec2 uv,p;varying float usable;\n"
+            + PackedUyvyShader.SAMPLING + LIFT
+            + "void main(){vec3 c=uFog;if(uLive>0.5&&usable>0.01){c=mix(uFog,lift(uGain*camera(tex,uv*vec2(720.0,480.0))),usable);}"
             + "float v=dot(p,p);c*=1.0-0.10*v*v*0.25;gl_FragColor=vec4(c,1.0);}";
 
     static final String SKY_VERTEX = "attribute vec2 aPos;varying float h;void main(){h=aPos.y*0.5+0.5;gl_Position=vec4(aPos,0.0,1.0);}";

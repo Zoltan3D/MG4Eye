@@ -2,12 +2,24 @@
 
 Application caméra 360° et dashcam pour la MG4 Electric (écran d'origine, Android 9). Gratuite et ouverte, sans lien avec MG ou SAIC.
 
-**État : version de développement. Jamais encore installée dans une voiture.**
+**État : version de développement. La 0.2.1 tourne dans une MG4 Luxury ; les nouveautés de la 0.3.0 n'ont été essayées que dans le simulateur.**
 
 - Une seule app pour les vues et la dashcam : plus de passage de relais entre deux apps.
-- Vue de dessus, 3D, avant, arrière, côtés et chaque roue, dans des cases que l'on réorganise en P.
+- Vue de dessus, 3D, avant, arrière, côtés et trottoir, dans des cases que l'on réorganise en P.
 - Marche arrière : la vue s'ouvre seule, trois boutons, caméra arrière toujours grande.
 - Si l'image arrière n'arrive pas, la caméra d'origine de la voiture reprend la main (logique de 360cam).
+
+## Réglages avec l'image en direct
+
+L'image est à gauche, les options à droite : tout changement se voit tout de suite, « Annuler » revient en arrière.
+
+- **Profils** : Simple, Complet, Parking serré.
+- **Image** : couleur de la voiture, 3D ronde ou aux côtés droits, transparence, image éclaircie la nuit.
+- **Trajectoires** : style, largeur, longueur, rails de lavage auto.
+- **Repères** : lignes à 50 cm, 1 m et 2 m, place pour le coffre et les portières, boule d'attelage, remorque.
+- **Zoom auto** : la vue de dessus se rapproche de l'obstacle, à partir d'une distance réglable de 20 cm à 1,50 m.
+- **Trottoir** : vu à plat le long de la voiture, avec la distance devant et derrière quand le bord est net.
+- **Ouverture** et **Clignotants** : quand les vues s'ouvrent et se ferment.
 
 ## Aide au parking
 

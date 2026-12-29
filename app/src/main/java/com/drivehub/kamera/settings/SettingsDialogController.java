@@ -340,6 +340,12 @@ public final class SettingsDialogController {
                 v.sectionUpdate, v.sectionSettings, v.sectionParking, v.sectionSignalCamera, v.sectionDigitalRearview, v.sectionDashcam,
                 v.sectionCredits, v.sectionDev, v.sectionDevStatus
         };
+        // These moved next to the live picture of the camera screen.
+        v.tabParking.setVisibility(View.GONE);
+        for (int moved : new int[]{R.id.etAccentColor, R.id.switchOrbitInvertX, R.id.switchOrbitInvertY, R.id.switchOverlayOnSignal, R.id.switchOverlayRotateToDrivingDirection}) {
+            View part = dialog.findViewById(moved);
+            if (part != null) ((View) part.getParent()).setVisibility(View.GONE);
+        }
         v.accentRow = dialog.findViewById(R.id.rowAccentColor);
         v.accentPreview = dialog.findViewById(R.id.viewAccentPreview);
         v.etAccentColor = dialog.findViewById(R.id.etAccentColor);

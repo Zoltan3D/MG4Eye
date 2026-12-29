@@ -26,7 +26,7 @@ public final class MosaicSim implements MosaicRenderer.Frames {
     void steer(double curvature,WheelGuides.Direction d){r.steering.setSolution(new SteeringModel().fromCurvature(curvature),d!=null,d);}
     int[] frame(MosaicState m,int frames){
         int n=m.zoomed>=0?1:m.layout.size();TileKind[] k=new TileKind[n];for(int i=0;i<n;i++)k[i]=m.layout.tile(m.zoomed>=0?m.zoomed:i);
-        int[][] q=m.zoomed>=0?new int[][]{chrome.fullCell()}:chrome.cells(m);for(int[] c:q)for(int i=0;i<4;i++)c[i]*=2;r.setPlan(new MosaicRenderer.Plan(k,q,m.reversing)); // twice the size: plain antialiasing
+        int[][] q=m.zoomed>=0?new int[][]{chrome.fullCell(m)}:chrome.cells(m);for(int[] c:q)for(int i=0;i<4;i++)c[i]*=2;r.setPlan(new MosaicRenderer.Plan(k,q,m.reversing)); // twice the size: plain antialiasing
         for(int i=0;i<frames;i++){clock+=33_000;SystemClock.fixed+=33;if(m.rearCm>0)pdc.set(new PdcSnapshot(levels,m.rearCm,0,SystemClock.fixed));r.onDrawFrame(null);if(r.error!=null)throw new IllegalStateException(r.error);}
         int[] b=new int[4*W*H],px=new int[W*H];GLES20.simRead(2*W,2*H,b);
         for(int y=0;y<H;y++)for(int x=0;x<W;x++){int o=2*y*2*W+2*x,c=0;for(int k2=0;k2<24;k2+=8)c|=((b[o]>>k2&255)+(b[o+1]>>k2&255)+(b[o+2*W]>>k2&255)+(b[o+2*W+1]>>k2&255)+2)/4<<k2;px[y*W+x]=c;}return px;
@@ -46,7 +46,7 @@ public final class MosaicSim implements MosaicRenderer.Frames {
         m.scene=MosaicScene.REVERSE;m.reversing=true;m.layout=MosaicLayout.defaultFor(m.scene);m.rearCm=52;s.steer(1/7200.0,WheelGuides.Direction.REVERSE);s.shot(m,out+"1-marche-arriere.png",60);
         m.scene=MosaicScene.KERB;m.layout=MosaicLayout.defaultFor(m.scene);s.shot(m,out+"2-creneau.png",3);
         m.reversing=false;m.rearCm=-1;s.pdc.set(PdcSnapshot.EMPTY);s.steer(-1/9000.0,WheelGuides.Direction.FORWARD);
-        m.scene=MosaicScene.MANUAL;m.layout=MosaicLayout.parse("full orbit",m.scene);s.shot(m,out+"3-vue-3d-avant.png",3);s.r.setCloseWalls(true);s.shot(m,out+"3-vue-3d.png",3);
+        m.scene=MosaicScene.MANUAL;m.layout=MosaicLayout.parse("full orbit",m.scene);s.shot(m,out+"3-vue-3d-avant.png",3);s.shot(m,out+"3-vue-3d.png",3);
         m.scene=MosaicScene.TURN_LEFT;m.layout=MosaicLayout.defaultFor(m.scene);s.shot(m,out+"4-clignotant.png",3);
         m.scene=MosaicScene.MANUAL;m.layout=MosaicLayout.parse("trio top front orbit",m.scene);m.editing=true;m.rec=MosaicState.Rec.RECORDING;s.shot(m,out+"5-reorganiser.png",3);
         m.choosing=1;s.shot(m,out+"6-choisir.png",3);m.choosing=-1;m.editing=false;

@@ -30,8 +30,10 @@ import com.drivehub.kamera.mosaic.MosaicController;
 import com.drivehub.kamera.mosaic.MosaicScene;
 import com.drivehub.kamera.mosaic.MosaicState;
 import com.drivehub.kamera.mosaic.MosaicTemplate;
+import com.drivehub.kamera.mosaic.Opt;
 import com.drivehub.kamera.mosaic.ParkPanel;
 import com.drivehub.kamera.mosaic.TileKind;
+import com.drivehub.kamera.mosaic.Tune;
 import com.drivehub.kamera.mosaic.VideosPanel;
 import com.drivehub.kamera.park.LineFinder;
 import com.drivehub.kamera.parking.PdcGeometry;
@@ -90,6 +92,10 @@ public final class MosaicView extends FrameLayout {
     private static final java.util.concurrent.ExecutorService FILES = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "VideoFiles"));
     private com.drivehub.kamera.park.ParkAssist.Phase parkPhase;
     private boolean parkStop;
+    /** Last sensor reading, and the made-up one next to the settings. */
+    private PdcSnapshot sensors = PdcSnapshot.EMPTY, trial;
+    private final com.drivehub.kamera.steering.SteeringModel wheel = new com.drivehub.kamera.steering.SteeringModel();
+    private long idleMs;
     private android.media.ToneGenerator tone;
 
     public MosaicView(Context context, Host host) {
@@ -97,14 +103,12 @@ public final class MosaicView extends FrameLayout {
         this.host = host;
         setClickable(true);
         prefs = UiPrefs.getPrefs(context);
-        controller = new MosaicController(new MosaicController.Store() {
-            @Override public String get(String key) { return prefs.getString(key, null); }
-            @Override public void put(String key, String value) { prefs.edit().putString(key, value).apply(); }
-        });
+        controller = new MosaicController(new TuneStore(prefs));
         state = controller.state;
         state.zoneMs = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis());
         state.french = "fr".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
         renderer.setPdcGeometry(pdc);
+        renderer.setTune(controller.tune);
         gl = new GLSurfaceView(context) {
             @Override public void surfaceCreated(SurfaceHolder holder) { super.surfaceCreated(holder); surfaceReady = true; if (resumed) startSource(); }
             @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; stopSource(); super.surfaceDestroyed(holder); }
@@ -123,6 +127,8 @@ public final class MosaicView extends FrameLayout {
 
     // ---- inputs from the activity ----
     public void setPdcSnapshot(PdcSnapshot snapshot) {
+        if (state.screen == MosaicState.Screen.TUNE && !snapshot.equals(trial)) return;
+        sensors = snapshot;
         pdc.set(snapshot);
         long now = SystemClock.elapsedRealtime();
         boolean fresh = snapshot.fresh(now);
@@ -206,8 +212,11 @@ public final class MosaicView extends FrameLayout {
         else applyPreferences();
     };
     private void applyPreferences() {
+        controller.tune.load();
+        state.glass = controller.tune.get(Opt.GLASS);
+        renderer.setGlass(state.glass);
         renderer.setCarColor(UiPrefs.getBirdseyeCarColor(prefs));
-        renderer.setCloseWalls(state.panels);
+        applyOrbit();
     }
     private void updateBlocked() {
         blocked = UiPrefs.isOemCameraAccessBlocked(prefs) || CameraProbe.isOemCameraAccessBlocked();
@@ -231,12 +240,37 @@ public final class MosaicView extends FrameLayout {
         park(exact, frame, now);
         controller.dirty(renderer.dirtyCamera());
         renderer.steering.setSolution(frame.wheels, frame.guidanceAvailable, frame.direction);
-        renderer.setGuides(GuidelinePolicy.visible(prefs.getBoolean(UiPrefs.KEY_PARKING_SURROUND_GUIDES, true),
-                UiPrefs.isParkingGuideSpeedLimitEnabled(prefs), UiPrefs.getParkingGuideSpeedKmh(prefs), SignalService.vehicleMotion(), now),
-                UiPrefs.getParkingGuideWidthMm(prefs));
+        Tune tune = controller.tune;
+        boolean slow = GuidelinePolicy.visible(true, true, tune.get(Opt.GUIDE_KMH), SignalService.vehicleMotion(), now), tuning = state.screen == MosaicState.Screen.TUNE;
+        renderer.setGuides(slow && tune.on(Opt.GUIDES), UiPrefs.getParkingGuideWidthMm(prefs));
+        renderer.setMarks(tuning || reversing || slow && !player && gear.gear == 1, tuning || slow && !player && !reversing);
+        com.drivehub.kamera.tow.TrailerEstimate.Frame trailer = com.drivehub.kamera.tow.TrailerRuntime.snapshot();
+        renderer.setTrailer(trailer);
+        state.trailerAsks = tune.get(Opt.TOW) == 2 && trailer.active && !trailer.valid && trailer.resetAvailable;
         renderer.setSpeedKmh(player || !Float.isFinite(kmh) ? 0 : reversing ? -kmh : kmh);
         if (player) { renderer.setGuides(false, UiPrefs.getParkingGuideWidthMm(prefs)); pdc.set(PdcSnapshot.EMPTY); }
-        if (!PdcReader.pdcWindow()) setPdcSnapshot(PdcSnapshot.EMPTY);
+        renderer.setDim(tuning && state.tunePage == Opt.Page.PICTURE && state.tryNight);
+        if (tuning) tryOut(now);
+        else if (!PdcReader.pdcWindow()) setPdcSnapshot(PdcSnapshot.EMPTY);
+        state.kerbFront = renderer.kerbCm(true); state.kerbRear = renderer.kerbCm(false);
+        double seconds = idleMs == 0 ? 0 : Math.min(1, (now - idleMs) / 1000.0);
+        idleMs = now;
+        boolean again = controller.idle((float) seconds);
+        again |= controller.nearest(sensors.spatialLevels(), sensors.frontSpatialLevels(), kmh, (float) seconds);
+        if (again) plan();
+        renderer.setNear(state.rearCm, state.frontCm, state.kerbRight);
+        renderer.setZoom(state.zoomCm, state.zoomFront, state.zoomSide);
+    }
+
+    /** Next to the settings the car stands still: a wheel angle and an obstacle to look at. */
+    private void tryOut(long now) {
+        com.drivehub.kamera.steering.SteeringModel.Solution turned = wheel.fromCurvature(state.tryWheel * 0.00012);
+        renderer.steering.setSolution(turned, true, state.tuneView == TileKind.FRONT ? com.drivehub.kamera.steering.WheelGuides.Direction.FORWARD : com.drivehub.kamera.steering.WheelGuides.Direction.REVERSE);
+        renderer.setGuides(state.tunePage == Opt.Page.PATHS && controller.tune.on(Opt.GUIDES), UiPrefs.getParkingGuideWidthMm(prefs));
+        int cm = state.tunePage == Opt.Page.ZOOM ? state.tryCm : 110, level = 1;
+        while (level < 9 && com.drivehub.kamera.parking.PdcDistanceTable.cmForLevel(level) < cm) level++;
+        trial = new PdcSnapshot(new int[]{0, 0, level, level}, cm, 0, now);
+        setPdcSnapshot(trial);
     }
 
     /** Feeds the parking help: how far the car rolled since last time and with which wheel angle. */
@@ -292,10 +326,10 @@ public final class MosaicView extends FrameLayout {
 
     private void plan() {
         if (overlay.getWidth() == 0) return;
-        int[][] cells = state.zoomed >= 0 ? new int[][]{chrome.fullCell()} : chrome.cells(state);
+        int[][] cells = state.zoomed >= 0 ? new int[][]{chrome.fullCell(state)} : chrome.cells(state);
         TileKind[] kinds = new TileKind[cells.length];
         for (int i = 0; i < kinds.length; i++) kinds[i] = state.kind(state.zoomed >= 0 ? state.zoomed : i);
-        renderer.setPlan(new MosaicRenderer.Plan(kinds, cells, state.reversing, chrome.topSpanMm(state), chrome.topShiftMm()));
+        renderer.setPlan(new MosaicRenderer.Plan(kinds, cells, state.reversing || state.screen == MosaicState.Screen.TUNE, chrome.topSpanMm(state), chrome.topShiftMm()));
         gl.requestRender();
         overlay.invalidate();
     }
@@ -450,7 +484,8 @@ public final class MosaicView extends FrameLayout {
         private final GestureDetector gestures;
         private final ScaleGestureDetector pinch;
         private int pressed = -1;
-        private boolean onOrbit;
+        private boolean onOrbit, sliding;
+        private MosaicChrome.Hit started;
 
         Chrome(Context context) {
             super(context);
@@ -463,6 +498,7 @@ public final class MosaicView extends FrameLayout {
                 @Override public boolean onDown(MotionEvent e) {
                     state.grip = chrome.parkGrip(state, e.getX(), e.getY());
                     MosaicChrome.Hit hit = chrome.hit(state, e.getX(), e.getY());
+                    started = hit; sliding = false;
                     pressed = hit.action == MosaicChrome.Action.CELL ? hit.index : -1;
                     onOrbit = pressed >= 0 && !state.editing && state.kind(pressed) == TileKind.ORBIT;
                     return true;
@@ -477,7 +513,10 @@ public final class MosaicView extends FrameLayout {
                     return true;
                 }
                 @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) {
-                    if (state.park != null) {
+                    if (state.screen == MosaicState.Screen.TUNE && !onOrbit) {
+                        MosaicChrome.Hit moved = started == null ? null : chrome.drag(state, started, b.getX());
+                        if (moved != null) { controller.tap(moved, !sliding); sliding = true; plan(); }
+                    } else if (state.park != null) {
                         if (state.grip != ParkPanel.Grip.NONE) controller.parkMoved(chrome.parkDrag(state, state.grip, -dx, -dy));
                         invalidate();
                     } else if (state.editing && state.choosing < 0 && pressed >= 0 && a != null
@@ -507,9 +546,14 @@ public final class MosaicView extends FrameLayout {
     }
 
     private void act(MosaicChrome.Hit hit) {
+        boolean hidden = hit.action == MosaicChrome.Action.WAKE;
+        controller.touched();
+        if (hidden || controller.tap(hit, true)) { plan(); return; }
         switch (hit.action) {
             case CLOSE: host.close(); return;
-            case SETTINGS: host.settings(); return;
+            case SETTINGS: controller.openTune(state.tunePage); break;
+            case TUNE_PAGE: controller.back(); plan(); host.settings(); return;
+            case TRAILER: com.drivehub.kamera.tow.TrailerRuntime.resetAligned(); state.trailerAsks = false; break;
             case SAVE_EVENT:
                 if (state.rec == MosaicState.Rec.OFF) state.toast = state.french ? "Dashcam arrêtée : active-la dans les réglages" : "Dashcam is off: turn it on in settings";
                 else { RecordingService.triggerEventSaveOrFutureOnly(getContext()); state.toast = state.french ? "Séquence et dossier sauvegardés" : "Saving this clip"; }
@@ -533,8 +577,6 @@ public final class MosaicView extends FrameLayout {
             case PARK_GO: controller.parkGo(); break;
             case ARRANGE: controller.startEditing(); break;
             case DONE: controller.leaveEditing(); followVehicle(); break;
-            case RESET: controller.resetLayout(); break;
-            case PANELS: controller.togglePanels(); renderer.setCloseWalls(state.panels); break;
             case SCENE: controller.editScene(MosaicScene.values()[hit.index]); break;
             case TEMPLATE: controller.template(MosaicTemplate.values()[hit.index]); break;
             case CHOICE: controller.choose(TileKind.values()[hit.index]); break;

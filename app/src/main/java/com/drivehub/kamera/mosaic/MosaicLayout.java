@@ -104,7 +104,7 @@ public final class MosaicLayout {
             case REVERSE: return new MosaicLayout(MosaicTemplate.DUO, TileKind.TOP, TileKind.REAR);
             case TURN_LEFT: return new MosaicLayout(MosaicTemplate.DUO, TileKind.TOP, TileKind.LEFT);
             case TURN_RIGHT: return new MosaicLayout(MosaicTemplate.DUO, TileKind.TOP, TileKind.RIGHT);
-            case KERB: return new MosaicLayout(MosaicTemplate.FOCUS, TileKind.TOP, TileKind.REAR, TileKind.WHEEL_FR, TileKind.WHEEL_RR);
+            case KERB: return new MosaicLayout(MosaicTemplate.TRIO, TileKind.TOP, TileKind.REAR, TileKind.KERB);
             default: return new MosaicLayout(MosaicTemplate.DUO, TileKind.TOP, TileKind.ORBIT);
         }
     }

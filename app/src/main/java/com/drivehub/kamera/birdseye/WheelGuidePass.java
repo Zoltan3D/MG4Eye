@@ -11,6 +11,8 @@ final class WheelGuidePass {
     private float fillOpacity=1;
     /** Lighter corridor for views where the ground itself must stay readable. */
     void setFillOpacity(float value){fillOpacity=Math.max(0,Math.min(1,value));}
+    private int lengthMm=(int)WheelGuides.VEHICLE_TRAVEL_MM;
+    void setLengthMm(int mm){lengthMm=mm;}
     void draw(float[] mvp,RivelaScene scene,WheelSteering.Angles angles,WheelGuides.Direction direction,
               WheelGuides.Style style,boolean maskBody,float progress) {
         draw(mvp,scene,angles,direction,style,com.drivehub.kamera.steering.GuidelineWidth.DEFAULT_MM,WheelGuides.Geometry.FRONT_BUMPER,maskBody,progress,1);
@@ -28,7 +30,7 @@ final class WheelGuidePass {
         WheelGuidePath path;
         if(direction==WheelGuides.Direction.REVERSE){if(reverse==null)reverse=new WheelGuidePath();path=reverse;}
         else {if(forward==null)forward=new WheelGuidePath();path=forward;}
-        path.fillOpacity=fillOpacity;
+        path.fillOpacity=fillOpacity;path.setLengthMm(lengthMm);
         path.draw(mvp,scene,angles,direction,style,widthMm,geometry,maskBody,progress,opacity);
     }
     void close(){if(reverse!=null)reverse.close();if(forward!=null)forward.close();}
@@ -42,6 +44,8 @@ final class WheelGuidePath {
     private final WheelGuides geometry=new WheelGuides();
     private final SteeringModel model=new SteeringModel();
     float fillOpacity=1;
+    private int lengthMm=(int)WheelGuides.VEHICLE_TRAVEL_MM;
+    void setLengthMm(int mm){if(mm==lengthMm)return;lengthMm=mm;geometry.setTravelMm(mm);cachedScene=null;}
     private RivelaScene cachedScene;
     private double cachedCurvature=Double.NaN;
     private WheelGuides.Direction cachedDirection;
