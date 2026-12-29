@@ -11,7 +11,7 @@ public final class MosaicChrome {
     public enum Action { NONE, CLOSE, ARRANGE, DONE, UNDO, RESET, KERB, SAVE_EVENT, SETTINGS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO, PARK_AGAIN,
             VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS, PHONE, DASHCAM, PICK, PICK_ALL, CLIP_LOCK, CLIP_DELETE,
             TUNE_PAGE, TUNE_SET, TUNE_TRY, TUNE_VIEW, TUNE_UNDO, TUNE_RESET, TUNE_PROFILE, TUNE_MORE, TRAILER, WAKE,
-            ALIGN, LOOK, SHOT, FILM, PARK_POST, SCORE_OK }
+            ALIGN, LOOK, SHOT, FILM, PARK_POST, SCORE_OK, EJECT }
     public static final class Hit {
         public final Action action;
         /** Second number: the new value of a setting. */
@@ -30,8 +30,8 @@ public final class MosaicChrome {
             RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.PARK, Action.SETTINGS};
     /** Reversing: only what helps to park, in the same places as before. */
     private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB, Action.PARK},
-            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS},
-            RAIL_CLIPS = {Action.BACK, Action.PICK, null, null, Action.PHONE, Action.DASHCAM}, RAIL_PICK = {Action.BACK}, RAIL_WATCH = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS, Action.CLIP_LOCK, Action.CLIP_DELETE};
+            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, Action.EJECT, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS},
+            RAIL_CLIPS = {Action.BACK, Action.PICK, null, Action.EJECT, Action.PHONE, Action.DASHCAM}, RAIL_PICK = {Action.BACK}, RAIL_WATCH = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS, Action.CLIP_LOCK, Action.CLIP_DELETE};
     private static final Action[] RAIL_EDIT = {Action.DONE, Action.UNDO, Action.RESET};
     private static Action[] rail(MosaicState m) {
         if (m.screen != MosaicState.Screen.CAMERAS) return m.screen == MosaicState.Screen.VIDEOS ? m.picking ? RAIL_PICK : m.tab > 0 && m.clips.length > 0 ? RAIL_CLIPS : RAIL_VIDEOS : m.watched >= 0 ? RAIL_WATCH : RAIL_REPLAY;
@@ -381,7 +381,7 @@ public final class MosaicChrome {
             if (rail[i] == null) continue;
             float[] k = key(i);
             float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2 - (rail[i] == Action.DASHCAM ? 19 : 13) * s;
-            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || (rail[i] == Action.RESET || rail[i] == Action.CLIP_DELETE) && m.sure || rail[i] == Action.CLIP_LOCK && locked(m) || rail[i] == Action.PARK && m.park != null || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat || rail[i] == Action.PHONE && !m.phone.isEmpty();
+            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || (rail[i] == Action.RESET || rail[i] == Action.CLIP_DELETE || rail[i] == Action.EJECT) && m.sure || rail[i] == Action.CLIP_LOCK && locked(m) || rail[i] == Action.PARK && m.park != null || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat || rail[i] == Action.PHONE && !m.phone.isEmpty();
             boolean off = rail[i] == Action.ARRANGE && !m.canEdit || rail[i] == Action.UNDO && !m.canUndo;
             p.fillRound(k[0], k[1], k[2], k[3], 22 * s, on ? accent : KEY);
             int ink = on ? 0xFF0A1420 : off ? 0xFF5A6673 : TEXT;
@@ -413,6 +413,9 @@ public final class MosaicChrome {
                     p.polyline(new float[]{cx - 6 * s, cy - 20 * s, cx + 6 * s, cy - 20 * s}, false, 4 * s, ink);
                     p.polyline(new float[]{cx - 14 * s, cy - 13 * s, cx - 11 * s, cy + 20 * s, cx + 11 * s, cy + 20 * s, cx + 14 * s, cy - 13 * s}, false, 4 * s, ink);
                     for (int j = -1; j <= 1; j += 2) p.polyline(new float[]{cx + j * 4.5f * s, cy - 5 * s, cx + j * 4.5f * s, cy + 12 * s}, false, 3 * s, ink); break;
+                case EJECT:
+                    p.fillPolygon(new float[]{cx, cy - 18 * s, cx + 20 * s, cy + 4 * s, cx - 20 * s, cy + 4 * s}, ink);
+                    p.fillRound(cx - 20 * s, cy + 10 * s, 40 * s, 7 * s, 2 * s, ink); break;
                 case FILM: // clapper board
                     p.strokeRound(cx - 23 * s, cy - 8 * s, 46 * s, 28 * s, 6 * s, 4 * s, ink);
                     p.polyline(new float[]{cx - 22 * s, cy - 15 * s, cx + 20 * s, cy - 24 * s}, false, 6 * s, ink); break;
@@ -472,6 +475,7 @@ public final class MosaicChrome {
             case RESET: return m.sure ? fr ? "Sûr ?" : "Sure?" : fr ? "D’origine" : "Original";
             case GLASS: return fr ? "Transparence" : "See-through";
             case FLAT: return fr ? "4 caméras" : "4 cameras";
+            case EJECT: return m.sure ? fr ? "Sûr ?" : "Sure?" : fr ? "Retirer clé" : "Eject stick";
             case FILM: return fr ? "Faire un film" : "Make a film";
             case PICK: return fr ? "Sélection" : "Select";
             case CLIP_LOCK: return locked(m) ? fr ? "Verrouillée" : "Locked" : fr ? "Verrouiller" : "Lock";

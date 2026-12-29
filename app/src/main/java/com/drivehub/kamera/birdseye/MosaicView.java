@@ -215,7 +215,9 @@ public final class MosaicView extends FrameLayout {
     }
     public void pauseDisplay() {
         if (!resumed) return;
+        journalPace(true);
         resumed = false;
+        forgetEject();
         closeViewer();
         closeReplay();
         main.removeCallbacks(tick);
@@ -378,6 +380,7 @@ public final class MosaicView extends FrameLayout {
             state.message = replay == null ? message() : replay.error == null ? "" : state.french ? "Cette vidéo ne peut pas être lue ici" : "This video cannot be played here";
             if (!state.toast.equals(shownToast)) { shownToast = state.toast; toastUntil = SystemClock.elapsedRealtime() + TOAST_MS; }
             if (!shownToast.isEmpty() && SystemClock.elapsedRealtime() > toastUntil) state.toast = shownToast = "";
+            journalPace(false);
             overlay.invalidate();
             main.postDelayed(this, state.park != null ? PARK_MS : CHROME_MS);
         }
@@ -518,6 +521,60 @@ public final class MosaicView extends FrameLayout {
             main.post(() -> state.toast = file == null ? state.french ? "Pas de clé USB : photo non gardée" : "No USB stick: picture not kept" : phone ? state.french ? "Photo dans l’album et sur ton téléphone" : "Picture in the album and on your phone" : state.french ? "Photo dans l’album" : "Picture in the album");
         });
     }
+    /** Closes the clip, waits for the stick and says when it may be pulled out. */
+    private android.content.BroadcastReceiver ejected;
+    private void eject() {
+        forgetEject();
+        ejected = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, android.content.Intent i) {
+                forgetEject();
+                boolean safe = i.getBooleanExtra(RecordingService.EXTRA_USB_EJECT_SAFE_TO_REMOVE, false);
+                state.toast = safe ? state.french ? "C’est bon : tu peux retirer la clé" : "Done: you can pull out the stick" : getResources().getString(i.getIntExtra(RecordingService.EXTRA_USB_EJECT_MESSAGE_RES, com.drivehub.kamera.R.string.settings_dashcam_storage_eject_unavailable_message));
+                overlay.invalidate();
+            }
+        };
+        androidx.core.content.ContextCompat.registerReceiver(getContext(), ejected, new android.content.IntentFilter(RecordingService.ACTION_USB_EJECT_READY), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
+        state.toast = state.french ? "Je termine la vidéo, attends…" : "Finishing the clip, please wait…";
+        RecordingService.requestUsbEject(getContext());
+    }
+    private void forgetEject() { if (ejected != null) { getContext().unregisterReceiver(ejected); ejected = null; } }
+
+    /** Draws when a camera has something new, not sixty times a second: the recorder needs the machine as well. */
+    private final BirdseyeFramePacing pacing = new BirdseyeFramePacing();
+    private final long[] newestUs = new long[4], askedUs = new long[4];
+    private long askedAtUs, paceMs;
+    private boolean pacingOn;
+    private final android.view.Choreographer.FrameCallback onFrame = new android.view.Choreographer.FrameCallback() {
+        @Override public void doFrame(long nanos) {
+            if (!pacingOn) return;
+            android.view.Choreographer.getInstance().postFrameCallback(this);
+            if (!BirdseyeNative.latest(source.owner, newestUs)) return;
+            long now = BirdseyeNative.clockUs();
+            if (!pacing.shouldDraw(newestUs, askedUs, now, askedAtUs)) return;
+            System.arraycopy(newestUs, 0, askedUs, 0, 4); askedAtUs = now;
+            gl.requestRender();
+        }
+    };
+    private void live(boolean on) {
+        if (on == pacingOn) return;
+        pacingOn = on;
+        android.view.Choreographer.getInstance().removeFrameCallback(onFrame);
+        if (on) { pacing.reset(); java.util.Arrays.fill(askedUs, 0); renderer.restartPace(); paceMs = SystemClock.elapsedRealtime(); android.view.Choreographer.getInstance().postFrameCallback(onFrame); }
+    }
+    /** Recordings bring their own rhythm; live pictures follow the cameras. */
+    private void rhythm(boolean active) {
+        boolean continuous = active && replay != null;
+        gl.setRenderMode(continuous ? GLSurfaceView.RENDERMODE_CONTINUOUSLY : GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        live(active && !continuous);
+    }
+    private void journalPace(boolean force) {
+        long now = SystemClock.elapsedRealtime();
+        if (!pacingOn || !force && now - paceMs < 10_000) return;
+        paceMs = now;
+        String line = renderer.pace();
+        if (!line.isEmpty()) com.drivehub.kamera.dev.DevRuntimeLog.add("Fluidité", line + (RecordingService.isRunning() ? ", dashcam en marche" : ", dashcam arrêtée") + ", " + (state.zoomed >= 0 ? "1 vue" : state.layout.size() + " vues") + ", " + state.scene.id);
+    }
+
     private void film() {
         if (replay == null || replayFiles.length == 0) return;
         TileKind kind = state.replayFlat || state.look == 0 ? TileKind.ORBIT : state.look == 1 ? TileKind.TOP : state.look == 2 ? TileKind.PLANET : TileKind.GAME;
@@ -551,7 +608,7 @@ public final class MosaicView extends FrameLayout {
                 source.replay = replay;
                 controller.play(title, first, length, at);
                 renderer.invalidateFrames();
-                gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+                rhythm(true);
                 plan();
             });
         });
@@ -560,6 +617,7 @@ public final class MosaicView extends FrameLayout {
         if (replay == null) return;
         source.replay = null;
         replay.close(); replay = null;
+        rhythm(resumed && source.active);
         renderer.invalidateFrames();
         plan();
     }
@@ -587,7 +645,7 @@ public final class MosaicView extends FrameLayout {
         if (known != null) {
             renderer.setSurroundings(known);
             source.ready = true;
-            gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+            rhythm(true);
         }
         long[] nextMs = {0}, nextCalibrationMs = {0};
         if (!modelRequested) {
@@ -620,7 +678,7 @@ public final class MosaicView extends FrameLayout {
                 }
                 calibrationMissing = false;
                 source.ready = true;
-                main.post(() -> { if (generation == token) gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY); });
+                main.post(() -> { if (generation == token) rhythm(true); });
             } catch (java.io.IOException | RuntimeException error) {
                 if (used[0] == null) calibrationMissing = true;
                 Log.w("Mosaic", "Calibration: " + error.getMessage());
@@ -630,7 +688,7 @@ public final class MosaicView extends FrameLayout {
     private void stopSource() {
         generation++;
         source.active = source.ready = false;
-        gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        rhythm(false);
         renderer.invalidateFrames();
         if (task != null) { task.cancel(false); task = null; }
         IO.execute(() -> BirdseyeNative.detach(source.owner));
@@ -745,6 +803,7 @@ public final class MosaicView extends FrameLayout {
             case SKIP: if (replay != null) replay.seek(replay.position() + hit.index); break;
             case SEEK: if (replay != null) replay.seek(replay.length() * hit.index / 1000); break;
             case FLAT: state.replayFlat = !state.replayFlat; break;
+            case EJECT: eject(); break;
             case SHOT: shoot(); break;
             case FILM: film(); break;
             case GLASS: controller.glass(); renderer.setGlass(state.glass); break;

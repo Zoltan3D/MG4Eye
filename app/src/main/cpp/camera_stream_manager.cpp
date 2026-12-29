@@ -1705,7 +1705,8 @@ namespace camera_stream_manager
                     return;
                 }
 
-                // The V4L2 buffer is device memory, and on this SoC it is not cached: every
+                // The capture loop hands out cached pictures now. What it avoids: V4L2 buffers are
+                // device memory, and on this SoC that is not cached: every
                 // read of it costs many times what the same read from ordinary memory would.
                 // One sequential copy, taken before any lock, and everything after this works
                 // on cached bytes.
@@ -1715,11 +1716,9 @@ namespace camera_stream_manager
                 // then U, then V - and did them holding the canvas lock. Total memory traffic
                 // went down sixfold and the frame rate did not move, because the traffic that
                 // mattered was the slow kind.
-                const int64_t copyStartUs = nowUs();
                 CellStaging &staging = staging_[sourceIndex];
                 const int srcRows = std::min(packedFrame.rows, cellHeight_);
                 packedFrame(cv::Rect(0, 0, cellWidth_, srcRows)).copyTo(staging.packed);
-                countCopyUs(nowUs() - copyStartUs);
 
                 const uint64_t fingerprint = cheapFingerprint(staging.packed);
                 countDelivery(staging.hasFingerprint && fingerprint == staging.lastFingerprint);
@@ -3553,6 +3552,7 @@ namespace camera_stream_manager
                         }
                         cv::Mat packedFrame(srcHeight_, srcWidth_, CV_8UC2, buffers_[buffer.index].start, srcStrideBytes_);
                         cv::Mat packedCrop = packedFrame(cv::Rect(0, 0, cropWidth_, cropHeight_));
+                        bool returned = false;
                         countFrame(videoIndex_, nowUs(), buffer.sequence);
                         if (isMirror_) {
                             const int generation = gAmbientGeneration.load(std::memory_order_relaxed);
@@ -3579,6 +3579,20 @@ namespace camera_stream_manager
                                     needRgba = true;
                                 }
                             }
+                        }
+
+                        // The driver's buffer is uncached: reading it once takes about 9 ms on the MG4, and the
+                        // screen and the recorder each did. One copy serves everybody, and the driver gets its
+                        // buffer back before any other work starts.
+                        if (needRgba || !consumers.empty())
+                        {
+                            const int64_t copyStartUs = nowUs();
+                            packedCrop.copyTo(cachedFrame_);
+                            countCopyUs(nowUs() - copyStartUs);
+                            packedCrop = cachedFrame_;
+                            // The call writes into what it is given; sequence and field are still needed.
+                            v4l2_buffer back = buffer;
+                            returned = ioctl(fd, VIDIOC_QBUF, &back) == 0;
                         }
 
                         if (packedFormat_ == PackedFormat::UYVY) {
@@ -3634,7 +3648,7 @@ namespace camera_stream_manager
                             }
                         }
 
-                        ioctl(fd_, VIDIOC_QBUF, &buffer);
+                        if (!returned) ioctl(fd_, VIDIOC_QBUF, &buffer);
                         countTimings(videoIndex_, nowUs() - workStartUs, waitedUs,
                                      nowUs() - iterationStartUs);
                     }
@@ -3693,6 +3707,7 @@ namespace camera_stream_manager
                     gCameraAccess.closed();
                 }
 
+                cachedFrame_.release();
                 rgbaScratch_.release();
                 rgbaTopField_.release();
                 rgbaBotField_.release();
@@ -3782,6 +3797,8 @@ namespace camera_stream_manager
             bool keepWarm_ = false;
             int64_t keepWarmDeadlineUs_ = 0;
             std::thread worker_;
+            /** The picture being handed out, in ordinary memory. Capture thread only. */
+            cv::Mat cachedFrame_;
             cv::Mat rgbaScratch_;
             // Deinterlacing scratch. Allocated once and reused: four cameras at 25 fps is no
             // place to be asking the allocator for anything.

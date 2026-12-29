@@ -7,7 +7,7 @@ final class MosaicShaders {
     private MosaicShaders() {}
 
     /** Brighter at night: dark parts gain most, lamps do not burn out. */
-    private static final String LIFT = "vec3 lift(vec3 c){return c*(1.0+uNight)/(1.0+uNight*c);}";
+    private static final String LIFT = "uniform float uCrisp;vec3 lift(vec3 c){c=clamp(c*(1.0+uNight)/(1.0+uNight*c),0.0,1.0);return mix(c,c*c*(3.0-2.0*c),uCrisp);}";
 
     static final String GROUND_VERTEX =
             "uniform mat4 uMvp;attribute vec3 aPos;attribute vec2 aT0,aT1,aT2,aT3;attribute vec4 aW;"

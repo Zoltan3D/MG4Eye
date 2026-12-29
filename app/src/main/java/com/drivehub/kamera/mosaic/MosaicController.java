@@ -193,7 +193,7 @@ public final class MosaicController {
     }
     /** Everything that only concerns the screen itself; false when the owner has to do it. @param first false while a finger keeps sliding */
     public boolean tap(MosaicChrome.Hit h, boolean first) {
-        if (h.action != MosaicChrome.Action.RESET && h.action != MosaicChrome.Action.TUNE_RESET && h.action != MosaicChrome.Action.CLIP_DELETE) state.sure = false;
+        if (h.action != MosaicChrome.Action.RESET && h.action != MosaicChrome.Action.TUNE_RESET && h.action != MosaicChrome.Action.CLIP_DELETE && h.action != MosaicChrome.Action.EJECT) state.sure = false;
         switch (h.action) {
             case TUNE_PAGE:
                 if (Opt.Page.values()[h.index].apart()) return false;
@@ -230,6 +230,10 @@ public final class MosaicController {
                 if (shut == these.length) { state.sure = false; state.toast = state.french ? "Verrouillé : déverrouille d’abord" : "Locked: unlock it first"; return true; }
                 if (certain()) return false;
                 state.toast = shut > 0 ? state.french ? shut + " verrouillée" + (shut > 1 ? "s" : "") + " : je n’y touche pas" : shut + " locked: left alone" : state.french ? "Suppression définitive : touche encore" : "Gone for good: tap again";
+                return true;
+            case EJECT:
+                if (certain()) return false;
+                state.toast = state.french ? "La dashcam va s’arrêter pour retirer la clé : touche encore" : "The dashcam stops so that the stick can go: tap again";
                 return true;
             case WAKE: state.idle = 0; return true;
             default: return false;

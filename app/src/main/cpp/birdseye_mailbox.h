@@ -6,6 +6,9 @@
 #include <cstring>
 #include <mutex>
 #include <vector>
+#if defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 // One full woven frame, UYVY, unmirrored, tightly packed, 720x480 = the calibration's
 // reference image. The camera delivers its two fields stacked (rows 0..239 the first,
@@ -112,7 +115,21 @@ public:
         {
             uint8_t *line = pixels + y * STRIDE;
             const uint8_t *above = line - STRIDE, *below = line + STRIDE;
-            for (int x = 0; x < STRIDE; x += 4)
+            int x = 0;
+#if defined(__ARM_NEON)
+            // The same rule for eight samples at a time.
+            const int32x4_t limit = vdupq_n_s32(2 * TEETH), under = vdupq_n_s32(-2 * TEETH);
+            for (; x + 16 <= STRIDE; x += 16)
+            {
+                const uint8x16_t va = vld1q_u8(above + x), vb = vld1q_u8(line + x), vc = vld1q_u8(below + x);
+                const auto pair = [](uint8x16_t v) { return vreinterpretq_s32_u32(vpaddlq_u16(vshrq_n_u16(vreinterpretq_u16_u8(v), 8))); };
+                const int32x4_t b = pair(vb), up = vsubq_s32(b, pair(va)), down = vsubq_s32(b, pair(vc));
+                const uint32x4_t comb = vorrq_u32(vandq_u32(vcgtq_s32(up, limit), vcgtq_s32(down, limit)),
+                                                  vandq_u32(vcltq_s32(up, under), vcltq_s32(down, under)));
+                vst1q_u8(line + x, vbslq_u8(vreinterpretq_u8_u32(comb), vrhaddq_u8(va, vc), vb));
+            }
+#endif
+            for (; x < STRIDE; x += 4)
             {
                 // UYVY: two brightness samples share their colour, so they are judged together.
                 const int a = above[x + 1] + above[x + 3], b = line[x + 1] + line[x + 3], c = below[x + 1] + below[x + 3];

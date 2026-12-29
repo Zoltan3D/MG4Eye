@@ -76,6 +76,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     private final ByteBuffer upload = ByteBuffer.allocateDirect(720 * 480 * 2).order(ByteOrder.nativeOrder());
     private final long[] capturedUs = new long[4];
     private final int[] textures = new int[5];
+    /** The next picture goes where the graphics unit is not reading any more: otherwise both wait for each other. */
+    private final int[] spare = new int[4];
     private final GuidelineAnimation guideAnimation;
     private final GuidelineFrame guideFrame = new GuidelineFrame();
     private final float[] projection = new float[16], view = new float[16], mvp = new float[16];
@@ -268,10 +270,12 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             short[] idx = MosaicCamera.indices();
             store(GLES20.GL_ELEMENT_ARRAY_BUFFER, lensIndices, shorts(idx), idx.length * 2);
             GLES20.glGenTextures(5, textures, 0);
+            GLES20.glGenTextures(4, spare, 0);
             int filter = PackedUyvyShader.textureFilter();
-            for (int i = 0; i < 5; i++) {
+            for (int k = 0; k < 9; k++) {
+                int i = k < 4 ? k : k < 8 ? k - 4 : 4;
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + i);
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i]);
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, k < 4 ? spare[i] : textures[i]);
                 int f = i < 4 ? filter : GLES20.GL_LINEAR;
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, f);
                 GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, f);
@@ -346,6 +350,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             lastDrawElapsedMs = SystemClock.elapsedRealtime();
         } catch (RuntimeException e) { error = String.valueOf(e.getMessage()); freshMask = displayMask = 0; }
         lastDrawCpuUs = (System.nanoTime() - start) / 1000;
+        count(lastDrawCpuUs);
     }
 
     private void uploadCameras(Surroundings around) {
@@ -358,7 +363,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             if (captured <= capturedUs[i]) continue;
             upload.position(0);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + i);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i]);
+            int next = spare[i]; spare[i] = textures[i]; textures[i] = next;
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, next);
             GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, 360, 480, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, upload);
             calm(i);
             if (lightDue(i)) { balance.measure(i, upload); lightMs[i] = nowMs; }
@@ -366,9 +372,30 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             if (watchGround && i < 2) crawl(around, i);
             if (kerbDue(i)) kerb(around, i);
             if ((lensDue >> i & 1) != 0) { lensDue &= ~(1 << i); lensCheck.sample(i, upload); if (lensDue == 0) dirtyCamera = lensCheck.dirty(); }
-            capturedUs[i] = captured;
+            capturedUs[i] = captured; uploaded[i]++;
         }
     }
+    /** Counters for the journal: pictures taken over from each camera, and the work of the picture thread. */
+    private final int[] uploaded = new int[4];
+    private int drawn;
+    private long drawUs, slowestUs, longestGapMs, countedMs, drawnMs;
+    private void count(long cpuUs) {
+        long now = SystemClock.elapsedRealtime();
+        if (drawnMs != 0 && now - drawnMs < 5000) longestGapMs = Math.max(longestGapMs, now - drawnMs);
+        drawnMs = now; drawn++; drawUs += cpuUs; slowestUs = Math.max(slowestUs, cpuUs);
+        if (countedMs == 0) countedMs = now;
+    }
+    /** One line about the seconds since the last call, or empty. Rough on purpose: another thread reads it. */
+    String pace() {
+        long now = SystemClock.elapsedRealtime(), ms = now - countedMs;
+        if (countedMs == 0 || drawn < 5 || ms < 500) return "";
+        String s = "écran " + drawn * 10000L / ms / 10.0 + " images/s, caméras";
+        for (int i : new int[]{0, 1, 2, 3}) s += " " + uploaded[i] * 10000L / ms / 10.0;
+        s += " images/s, calcul " + drawUs / Math.max(1, drawn) / 100 / 10.0 + " ms (max " + slowestUs / 1000 + "), plus longue attente " + longestGapMs + " ms, nuit " + Math.round(night * 100) + " %";
+        restartPace();
+        return s;
+    }
+    void restartPace() { drawn = 0; drawUs = slowestUs = longestGapMs = drawnMs = countedMs = 0; Arrays.fill(uploaded, 0); }
 
     private void lines(Surroundings around) {
         if (lineFinder != null) {
@@ -488,6 +515,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform3fv(uniform(memoryProgram, "uFog"), 1, FOG, 0);
         GLES20.glUniform1f(uniform(memoryProgram, "uShade"), solid);
         GLES20.glUniform1f(uniform(memoryProgram, "uNight"), lift());
+        GLES20.glUniform1f(uniform(memoryProgram, "uCrisp"), set(Opt.CONTRAST) * 0.45f);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, footprint);
         attribute(memoryProgram, "aPos", 2, 8, 0);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
@@ -660,6 +688,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform1i(uniform(lensProgram, "tex"), camera);
         GLES20.glUniform1f(uniform(lensProgram, "uGain"), gains[camera]);
         GLES20.glUniform1f(uniform(lensProgram, "uNight"), lift());
+        GLES20.glUniform1f(uniform(lensProgram, "uCrisp"), set(Opt.CONTRAST) * 0.45f);
         GLES20.glUniform1f(uniform(lensProgram, "uLive"), (visible >> camera) & 1);
         GLES20.glUniform3fv(uniform(lensProgram, "uFog"), 1, FOG, 0);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, lens.buffer[0]);
@@ -839,6 +868,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             GLES20.glUniform1i(uniform(program, "tex" + i), i);
         }
         GLES20.glUniform1f(uniform(program, "uNight"), lift());
+        GLES20.glUniform1f(uniform(program, "uCrisp"), set(Opt.CONTRAST) * 0.45f);
         GLES20.glUniform1f(uniform(program, "uHatch"), hatch ? 1 : 0);
         GLES20.glUniform1f(uniform(program, "uKeep"), keep ? 1 : 0);
         GLES20.glUniform1f(uniform(program, "uShade"), shade);

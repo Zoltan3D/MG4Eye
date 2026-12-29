@@ -12,6 +12,7 @@ public enum Opt {
     PAINT(Page.PICTURE, Kind.COLOR, "Couleur de ta voiture", "Colour of your car", 5, 0, 7, 1, "", "", "", TileKind.ORBIT),
     SHAPE(Page.PICTURE, Kind.CHOICE, "Forme de la vue 3D", "Shape of the 3D view", 1, 0, 1, 1, "", "Ronde|Côtés droits", "Round|Straight sides", TileKind.ORBIT),
     GLASS(Page.PICTURE, Kind.CHOICE, "Voiture transparente", "See-through car", 0, 0, 2, 1, "", "Non|Un peu|Beaucoup", "No|A little|A lot", TileKind.ORBIT),
+    CONTRAST(Page.PICTURE, Kind.CHOICE, "Contraste", "Contrast", 0, 0, 2, 1, "", "Normal|Un peu plus|Fort", "Normal|A little more|Strong", TileKind.REAR),
     NIGHT(Page.PICTURE, Kind.CHOICE, "Image éclaircie la nuit", "Brighter picture at night", 1, 0, 2, 1, "", "Non|Auto|Toujours", "No|Auto|Always", TileKind.REAR),
     NIGHT_POWER(Page.PICTURE, Kind.SLIDER, "Force de l’éclaircissement", "How much brighter", 3, 1, 5, 1, "", "", "", TileKind.REAR),
 
