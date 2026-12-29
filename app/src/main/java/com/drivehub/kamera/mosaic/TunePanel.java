@@ -4,7 +4,7 @@ package com.drivehub.kamera.mosaic;
  * Settings next to the live picture: the picture is large on the left, the few options that change it on the right, the
  * subjects along the top. Nothing to confirm; whatever is touched is seen at once.
  */
-final class TunePanel {
+public final class TunePanel {
     private static final int BASE = 0xFF0B0E12, CARD = 0xFF151A21, HOLE = 0xFF080A0D, INK = 0xFF0A1420;
     private static final TileKind[] VIEWS = {TileKind.REAR, TileKind.TOP, TileKind.ORBIT};
     private final MosaicState mini = new MosaicState();
@@ -21,8 +21,10 @@ final class TunePanel {
     private static float[] tab(int i, int width, float s) { int n = Opt.Page.values().length; float w = (width - 24 * s) / n; return new float[]{12 * s + i * w, 8 * s, w - 6 * s, 54 * s}; }
     private static float split(int width, float s) { return width - 752 * s; }
     private static float[] stage(int width, int height, float s) { return new float[]{12 * s, 74 * s, split(width, s) - 24 * s, height - 150 * s}; }
+    /** The last row leads to the window with cameras, storage and banners. */
+    private static boolean more(MosaicState m) { return m.tunePage == Opt.Page.DASHCAM; }
     private static float[] row(MosaicState m, int i, int width, float s) {
-        int n = m.tunePage.options().length + (trial(m) > 0 ? 1 : 0);
+        int n = m.tunePage.options().length + (trial(m) > 0 || more(m) ? 1 : 0);
         float pitch = Math.min(80, 560f / n);
         return new float[]{split(width, s), (74 + i * pitch) * s, 740 * s, (pitch - 7) * s};
     }
@@ -93,6 +95,7 @@ final class TunePanel {
             float[] r = row(m, i, width, s);
             if (in(r, x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_SET, all[i].ordinal(), value(m, all[i], r, s, x));
         }
+        if (more(m) && in(row(m, all.length, width, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_MORE, -1);
         if (trial(m) > 0) {
             float[] r = row(m, all.length, width, s);
             if (in(r, x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_TRY, trial(m), tried(trial(m), r, s, x));
@@ -160,6 +163,7 @@ final class TunePanel {
             Opt[] all = m.tunePage.options();
             for (int i = 0; i < all.length; i++) option(p, m, all[i], row(m, i, width, s), s);
             if (trial(m) > 0) trial(p, m, row(m, all.length, width, s), s);
+            if (more(m)) button(p, row(m, all.length, width, s), fr ? "Caméras filmées, stockage, bandeaux…" : "Cameras, storage, banners…", false, 0, s);
         }
         button(p, foot(0, width, height, s), fr ? "Terminé" : "Done", true, m.tune.accent(), s);
         if (chips(m.tunePage)) for (int i = 0; i < 3; i++) button(p, foot(i + 1, width, height, s), i == 2 ? "3D" : i == 1 ? fr ? "Dessus" : "Above" : VIEWS[i].label(fr), m.tuneView == VIEWS[i], 0xFFF2F5F8, s);
@@ -188,8 +192,33 @@ final class TunePanel {
             return;
         }
         p.cornerMask(c[0], c[1], c[2], c[3], 16 * s, BASE);
+        if (m.tunePage == Opt.Page.DASHCAM) loop(p, m, c, s);
+        if (m.tunePage == Opt.Page.PARK && m.tune.on(Opt.P_BUTTON)) parkButton(p, c[0] + c[2] - 90 * s, c[1] + 90 * s, 22 + 6 * m.tune.get(Opt.P_SIZE), s);
         if (m.tuneView == TileKind.KERB) MosaicChrome.kerb(p, m, c, s);
         if (m.tunePage == Opt.Page.ZOOM) MosaicChrome.distance(p, c[0] + 120 * s, c[1] + c[3] - 52 * s, m.tryCm, s);
+    }
+
+    /** The button as it floats above other apps. */
+    private static void parkButton(Painter p, float x, float y, float r, float s) {
+        p.circle(x, y, (r + 2) * s, 0x66FFFFFF); p.circle(x, y, r * s, 0xE60C0F13);
+        p.text("P", x, y, r * 1.25f * s, true, Painter.CENTER, MosaicChrome.TEXT);
+    }
+    static final int[] LENGTHS = {30, 60, 120, 180, 300};
+    public static int clipSeconds(int choice) { return LENGTHS[Math.max(0, Math.min(LENGTHS.length - 1, choice))]; }
+    /** What the choices add up to. */
+    static String[] total(int seconds, int clips, boolean fr) {
+        int minutes = seconds * clips / 60;
+        String time = minutes < 60 ? minutes + " min" : minutes / 60 + " h" + (minutes % 60 == 0 ? "" : (minutes % 60 < 10 ? " 0" : " ") + minutes % 60);
+        // 9 Mbit/s for all four cameras together.
+        long tenths = Math.round(seconds * (double) clips * 9 / 8 / 100);
+        return new String[]{time, (fr ? "environ " : "about ") + (tenths >= 100 ? Long.toString((tenths + 5) / 10) : tenths / 10 + (fr ? "," : ".") + tenths % 10) + (fr ? " Go sur la clé" : " GB on the stick")};
+    }
+    private static void loop(Painter p, MosaicState m, int[] c, float s) {
+        String[] t = total(clipSeconds(m.tune.get(Opt.DASH_LENGTH)), m.tune.get(Opt.DASH_COUNT), m.french);
+        float x = c[0] + 24 * s, y = c[1] + c[3] - 150 * s, w = c[2] - 48 * s;
+        p.fillRound(x, y, w, 126 * s, 20 * s, 0xE60C0F13);
+        p.text((m.french ? "Tu gardes " : "You keep ") + t[0], x + 24 * s, y + 40 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+        fit(p, t[1] + (m.french ? ". Les vidéos verrouillées s’ajoutent." : ". Locked videos come on top."), x + 24 * s, y + 88 * s, 22 * s, w - 48 * s, false, Painter.LEFT, 0xFFC2CCD6);
     }
 
     private static final String[][] PROFILES = {
@@ -215,7 +244,7 @@ final class TunePanel {
         float[] c = control(o.kind, r, s);
         // Without what it belongs to, an option has no effect: it steps back.
         boolean idle = (o == Opt.NIGHT_POWER && !m.tune.on(Opt.NIGHT)) || (o.page == Opt.Page.PATHS && o != Opt.GUIDES && o != Opt.WASH && !m.tune.on(Opt.GUIDES)) || o == Opt.TOW_LEN && m.tune.get(Opt.TOW) != 2
-                || (o.page == Opt.Page.ZOOM && o != Opt.ZOOM_REAR && m.tune.zoomCm() == 0) || o == Opt.CLOSE_KMH && !m.tune.on(Opt.CLOSE) || o.page == Opt.Page.SIGNAL && o != Opt.SIGNAL && !m.tune.on(Opt.SIGNAL) || (o == Opt.SIGNAL_ROUND || o == Opt.SIGNAL_TURN) && m.tune.get(Opt.SIGNAL) == 2;
+                || (o.page == Opt.Page.ZOOM && o != Opt.ZOOM_REAR && m.tune.zoomCm() == 0) || o == Opt.CLOSE_KMH && !m.tune.on(Opt.CLOSE) || (o == Opt.P_KMH || o == Opt.P_SIZE) && !m.tune.on(Opt.P_BUTTON) || o.page == Opt.Page.SIGNAL && o != Opt.SIGNAL && !m.tune.on(Opt.SIGNAL) || (o == Opt.SIGNAL_ROUND || o == Opt.SIGNAL_TURN) && m.tune.get(Opt.SIGNAL) == 2;
         int text = idle ? 0xFF66727F : MosaicChrome.TEXT, accent = idle ? 0xFF46515D : m.tune.accent();
         p.fillRound(r[0], r[1], r[2], r[3], 18 * s, CARD);
         fit(p, o.label(m.french), r[0] + 22 * s, r[1] + r[3] / 2, 22 * s, (o.kind == Opt.Kind.SLIDER ? 290 * s : c[0] - r[0] - 36 * s), true, Painter.LEFT, text);

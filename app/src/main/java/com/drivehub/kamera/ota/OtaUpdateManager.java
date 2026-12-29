@@ -141,9 +141,9 @@ final class OtaUpdateManager {
         File targetFile = preparePublicDownloadFile(fileName);
 
         DownloadManager.Request request = new DownloadManager.Request(Uri.parse(info.downloadUrl))
-                .setTitle(context.getString(R.string.ota_download_title))
+                .setTitle(context.getString(R.string.ota_download_title, info.latestVersion))
                 .setDescription(context.getString(R.string.ota_download_version, info.latestVersion))
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 .setDestinationUri(Uri.fromFile(targetFile))
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true);
@@ -179,11 +179,12 @@ final class OtaUpdateManager {
             android.content.pm.PackageInstaller.SessionParams params = new android.content.pm.PackageInstaller.SessionParams(
                     android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             params.setAppPackageName(appContext.getPackageName());
+            keepInside(params);
             int sessionId;
             try {
                 sessionId = installer.createSession(params);
             } catch (Exception e) {
-                MAIN_HANDLER.post(() -> callback.onResult(true, e.getClass().getSimpleName()));
+                MAIN_HANDLER.post(() -> callback.onResult(true, e.getClass().getSimpleName() + ": " + e.getMessage()));
                 return;
             }
             try (android.content.pm.PackageInstaller.Session session = installer.openSession(sessionId)) {
@@ -207,6 +208,20 @@ final class OtaUpdateManager {
                 MAIN_HANDLER.post(() -> callback.onResult(false, e.getClass().getSimpleName() + ": " + e.getMessage()));
             }
         });
+    }
+
+    /**
+     * The head unit refuses a session that leaves the choice of the volume to the system. The flag has no public
+     * setter; apps signed like the system may use the field.
+     */
+    private static void keepInside(android.content.pm.PackageInstaller.SessionParams params) {
+        params.setInstallLocation(android.content.pm.PackageInfo.INSTALL_LOCATION_INTERNAL_ONLY);
+        final int installInternal = 0x10, replaceExisting = 0x2;
+        try {
+            java.lang.reflect.Field flags = android.content.pm.PackageInstaller.SessionParams.class.getDeclaredField("installFlags");
+            flags.setAccessible(true);
+            flags.setInt(params, flags.getInt(params) | installInternal | replaceExisting);
+        } catch (ReflectiveOperationException | RuntimeException hidden) { android.util.Log.w("Ota", "Install flag not set", hidden); }
     }
 
     /** On success the app is replaced and this process ends; only a refusal or a prompt comes back. */

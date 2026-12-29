@@ -177,7 +177,7 @@ def node(e, parent):
     css = ';'.join(c for c in css if c)
     return f'<div class="{" ".join([*cls, "v"])}"{extra} style="{html.escape(css, quote=True)}">{inner}</div>'
 wins = {}
-for n in ('dialog_settings', 'dialog_oem_camera_warning', 'dialog_color_picker', 'dialog_ota_download_progress', 'dialog_ota_refresh', 'activity_dashcam_review', 'overlay_dashcam_event'):
+for n in ('dialog_settings', 'dialog_oem_camera_warning', 'dialog_color_picker', 'dialog_ota_refresh', 'activity_dashcam_review', 'overlay_dashcam_event'):
     wins[n] = node(ET.parse(f'{RES}/layout/{n}.xml').getroot(), 'column')
 json.dump(dict(html=wins, text={k: html.unescape(say(v)) for k, v in strings.items()}), open(OUT, 'w', encoding='utf-8'), ensure_ascii=False)
 print({k: len(v) for k, v in wins.items()})

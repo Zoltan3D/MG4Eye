@@ -39,6 +39,18 @@ public final class OtaWatch {
         UiPrefs.getPrefs(context).edit().putLong(KEY_CHECKED, System.currentTimeMillis()).apply();
     }
 
+    private static final String KEY_REOPEN = "otaReopen";
+    static void reopen(Context context, boolean wanted) { UiPrefs.getPrefs(context).edit().putLong(KEY_REOPEN, wanted ? System.currentTimeMillis() : 0).commit(); }
+    /** After an update that was started from the page: back on screen. */
+    public static void afterUpdate(Context context) {
+        long asked = UiPrefs.getPrefs(context).getLong(KEY_REOPEN, 0);
+        if (asked == 0) return;
+        reopen(context, false);
+        if (Math.abs(System.currentTimeMillis() - asked) > 5 * 60_000L) return;
+        try { context.startActivity(new android.content.Intent(context, com.drivehub.kamera.MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (RuntimeException error) { android.util.Log.w("Ota", "Not reopened", error); }
+    }
+
     static void remember(Context context, long downloadId) {
         UiPrefs.getPrefs(context).edit().putLong(KEY_DOWNLOAD, downloadId).putInt(KEY_FROM, BuildConfig.VERSION_CODE).apply();
     }

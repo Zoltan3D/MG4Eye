@@ -25,12 +25,32 @@ final class RecordingFiles {
         return name.matches("[0-9]{12,17}(_[FRXY])?\\.mp4");
     }
 
+    /** Next to a loop clip: never deleted by itself. */
+    static final String LOCK = ".lock";
+    /** Inside a saved clip, which is locked unless this says otherwise. */
+    static final String UNLOCKED = "unlocked";
+
+    static String base(String name) { return name.replaceFirst("(_[FRXY])?\\.mp4$", ""); }
+    static java.util.Set<String> lockedBases(File[] files) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (files != null) for (File f : files) if (f.getName().endsWith(LOCK)) out.add(f.getName().substring(0, f.getName().length() - LOCK.length()));
+        return out;
+    }
+    /** Clips the loop may delete; locked ones do not count. */
+    static int loose(File[] files) {
+        java.util.Set<String> all = new java.util.HashSet<>(), locked = lockedBases(files);
+        if (files != null) for (File f : files) if (isLoopClip(f.getName()) && !locked.contains(base(f.getName()))) all.add(base(f.getName()));
+        return all.size();
+    }
+
     static java.util.List<File> deletionCandidates(File[] files, int keep, java.util.Set<String> protectedBases) {
         java.util.Map<String, java.util.List<File>> groups = new java.util.TreeMap<>();
         if (files == null) return new java.util.ArrayList<>();
+        java.util.Set<String> locked = lockedBases(files);
         for (File file : files) {
             if (!file.isFile() || !isLoopClip(file.getName()) || ReviewFileAccess.isProtected(file)) continue;
-            String base = file.getName().replaceFirst("(_[FRXY])?\\.mp4$", "");
+            String base = base(file.getName());
+            if (locked.contains(base)) continue;
             groups.computeIfAbsent(base, ignored -> new java.util.ArrayList<>()).add(file);
         }
         int excess = Math.max(0, groups.size() - Math.max(0, keep));

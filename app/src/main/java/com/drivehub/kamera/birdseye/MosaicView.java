@@ -20,6 +20,7 @@ import android.widget.FrameLayout;
 import com.drivehub.kamera.CameraProbe;
 import com.drivehub.kamera.camera.CameraHandoffController;
 import com.drivehub.kamera.camera.CameraIndex;
+import com.drivehub.kamera.dashcam.ClipKeeper;
 import com.drivehub.kamera.dashcam.RecordingService;
 import com.drivehub.kamera.guard.AbsenceReport;
 import com.drivehub.kamera.guard.PhoneAlert;
@@ -181,6 +182,7 @@ public final class MosaicView extends FrameLayout {
         openedMs = SystemClock.elapsedRealtime(); renderer.firstMs = renderer.allMs = 0; timed = false;
         controller.opened();
         if (SignalService.takeLeaving()) controller.cameFromP();
+        openPark();
         CameraHandoffController.demand("mosaic", true);
         prefs.registerOnSharedPreferenceChangeListener(preferences);
         applyPreferences();
@@ -195,6 +197,13 @@ public final class MosaicView extends FrameLayout {
         plan();
         if (otherCameraApp()) state.toast = state.french ? "360 Cam est encore installée : les deux apps se disputent les caméras" : "360 Cam is still installed: both apps fight for the cameras";
         main.post(tick);
+    }
+    /** The floating button was tapped; asked for when the screen opens and when it already is open. */
+    public void openPark() {
+        int wanted = SignalService.takePark();
+        if (wanted == 0) return;
+        if (state.screen == MosaicState.Screen.REPLAY) closeReplay();
+        controller.openPark(wanted == 2);
     }
     private boolean otherCameraApp() {
         try { getContext().getPackageManager().getPackageInfo("com.drivehub.kamera", 0); return !"com.drivehub.kamera".equals(getContext().getPackageName()); }
@@ -359,7 +368,7 @@ public final class MosaicView extends FrameLayout {
                 if (report == null || !prefs.getBoolean(ParkedGuard.KEY_NEW, false) || RecordingService.isSurveillanceActive(getContext())) return;
                 prefs.edit().putBoolean(ParkedGuard.KEY_NEW, false).apply();
                 // Never in the way of a manoeuvre.
-                if (state.reversing) { state.unseen = report.notable(); return; }
+                if (state.reversing || state.park != null) { state.unseen = report.notable(); return; }
                 controller.returned(report);
                 plan();
             });
@@ -367,18 +376,53 @@ public final class MosaicView extends FrameLayout {
     }
     private void openVideos(int tab) {
         controller.openVideos(tab);
+        if (tab > 0) list(tab);
+    }
+    /** Reads the stick again; whatever was marked is forgotten. */
+    private void list(int tab) {
         FILES.execute(() -> {
-            java.util.List<VideoLibrary.Film> found = VideoLibrary.scan(getContext());
+            java.util.List<VideoLibrary.Film> found = VideoLibrary.scan(getContext(), tab == 2);
             VideosPanel.Clip[] cards = new VideosPanel.Clip[found.size()];
             for (int i = 0; i < cards.length; i++) cards[i] = VideoLibrary.card(found.get(i));
-            main.post(() -> { films = found; state.clips = cards; overlay.invalidate(); });
+            main.post(() -> { if (state.tab != tab) return; films = found; controller.clips(cards); overlay.invalidate(); });
+        });
+    }
+    /** Lock, unlock or delete what the controller says; the list is read again afterwards. */
+    private void keep(boolean delete) {
+        java.util.List<VideoLibrary.Film> these = new java.util.ArrayList<>();
+        for (int i : controller.chosen()) if (i < films.size()) these.add(films.get(i));
+        boolean lock = controller.wantLock();
+        int tab = state.tab;
+        if (delete && state.screen == MosaicState.Screen.REPLAY) { controller.back(); closeReplay(); }
+        FILES.execute(() -> {
+            int failed = 0;
+            for (VideoLibrary.Film f : these) {
+                if (delete && f.locked) continue;
+                if (!(delete ? ClipKeeper.delete(f.folder(), f.files) : ClipKeeper.lock(f.folder(), f.files, lock))) failed++;
+            }
+            int bad = failed;
+            java.util.List<VideoLibrary.Film> found = VideoLibrary.scan(getContext(), tab == 2);
+            VideosPanel.Clip[] cards = new VideosPanel.Clip[found.size()];
+            for (int i = 0; i < cards.length; i++) cards[i] = VideoLibrary.card(found.get(i));
+            main.post(() -> {
+                String watching = state.watched >= 0 && state.watched < films.size() ? films.get(state.watched).id : "";
+                films = found; controller.clips(cards);
+                state.watched = -1;
+                for (int i = 0; i < cards.length; i++) if (cards[i].id.equals(watching)) state.watched = i;
+                state.picking = false;
+                state.toast = bad > 0 ? state.french ? "Impossible pour " + bad + " vidéo" + (bad > 1 ? "s" : "") + " : clé retirée ou séquence en cours" : "Not possible for " + bad + ": stick gone or still recording"
+                        : delete ? state.french ? "Supprimé" : "Deleted" : lock ? state.french ? "Verrouillé : jamais effacé tout seul" : "Locked: never deleted by itself" : state.french ? "Déverrouillé" : "Unlocked";
+                plan();
+            });
         });
     }
     private void openCard(int index) {
-        if (state.tab == 1) {
+        if (state.tab > 0) {
+            state.watched = index;
             if (index < films.size()) watch(films.get(index), 0, VideosPanel.time(state, films.get(index).at), new long[0]);
             return;
         }
+        state.watched = -1;
         AbsenceReport.Event e = state.absence.ranked()[index];
         if (absence == null) { state.toast = state.french ? "La vidéo n’est plus sur la clé, il reste la photo" : "The video is gone, only the picture is left"; return; }
         renderer.orbit.look(e.side);
@@ -581,8 +625,11 @@ public final class MosaicView extends FrameLayout {
         switch (hit.action) {
             case CLOSE: host.close(); return;
             case SETTINGS: controller.openTune(state.tunePage); break;
-            case TUNE_PAGE: host.settings(Opt.Page.values()[hit.index] == Opt.Page.DASHCAM); return;
-            case DASHCAM: host.settings(true); return;
+            case TUNE_PAGE: host.settings(false); return;
+            case TUNE_MORE: host.settings(true); return;
+            case DASHCAM: controller.openTune(Opt.Page.DASHCAM); break;
+            case CLIP_LOCK: keep(false); break;
+            case CLIP_DELETE: keep(true); break;
             case TRAILER: com.drivehub.kamera.tow.TrailerRuntime.resetAligned(); state.trailerAsks = false; break;
             case SAVE_EVENT:
                 if (state.rec == MosaicState.Rec.OFF) state.toast = state.french ? "Dashcam arrêtée : active-la dans les réglages" : "Dashcam is off: turn it on in settings";

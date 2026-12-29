@@ -13,7 +13,7 @@ public final class MosaicController {
     /** Small text store; the car uses the app preferences. */
     public interface Store { String get(String key); void put(String key, String value); }
 
-    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PARKED = "mosaicParkedKerb", KEY_GLASS = "mosaicGlass", KEY_WAY = "mosaicWay_";
+    public static final String KEY_LAYOUT = "mosaicLayout_", KEY_PARKED = "mosaicParkedKerb", KEY_GLASS = "mosaicGlass", KEY_WAY = "mosaicWay_", KEY_KIND = "mosaicParkKind";
     private static final int UNKNOWN = 0, P = 1, R = 2, N = 3;
     public final MosaicState state = new MosaicState();
     private final Store store;
@@ -35,6 +35,9 @@ public final class MosaicController {
     private boolean lastLeft, settled = true, stubborn;
     private final Maneuver way = new Maneuver(new SteeringModel().maxCurvaturePerMm() * 1000);
     private boolean wantGround;
+    /** Seconds since the last look for lines while rolling, and where the car was then. */
+    private double lookedFor;
+    private double[] seenFrom;
     private int dirtyTold = -1;
     private GroundPatch here;
     private final ParkAssist park = new ParkAssist(new SteeringModel().maxCurvaturePerMm() * 1000);
@@ -55,6 +58,8 @@ public final class MosaicController {
         boolean interrupted = reversing && state.screen != MosaicState.Screen.CAMERAS;
         if (interrupted) { state.screen = MosaicState.Screen.CAMERAS; state.playing = false; }
         if (left != right) lastLeft = left;
+        // Looking for a space: the indicator says on which side.
+        if (state.park != null && state.way == null && left != right && (left != this.left || right != this.right)) { park.side(right); state.onLines = false; }
         this.left = left; this.right = right; this.gear = gear;
         boolean changed = state.reversing != reversing;
         state.reversing = reversing;
@@ -62,7 +67,11 @@ public final class MosaicController {
         boolean still = !(kmh > 0.5f);
         state.canEdit = !reversing && still && (gear == P || gear == N && kmh >= 0);
         if (state.editing && !state.canEdit) { leaveEditing(); changed = true; }
-        if (reversing && changed) { state.zoomed = -1; }
+        if (reversing && changed) {
+            state.zoomed = -1;
+            // Reverse beside a chosen space says it all: no button needed.
+            if (tune.on(Opt.P_AUTO) && state.park != null && state.way == null && state.grip == ParkPanel.Grip.NONE && park.phase() == ParkAssist.Phase.PLACE && !park.spot().leaving) startIn = 1.5;
+        }
         if (kerb && kmh > tune.get(Opt.KERB_KMH)) { kerb = false; state.toast = state.french ? "Vue trottoir fermée : tu roules" : "Kerb view closed: you are driving"; }
         int side = tune.get(Opt.KERB_SIDE);
         state.kerbRight = side == 1 || side == 0 && !lastLeft;
@@ -84,14 +93,27 @@ public final class MosaicController {
     }
 
     // ---- videos ----
-    public void openVideos(int tab) { state.screen = MosaicState.Screen.VIDEOS; state.tab = tab; state.page = 0; state.unseen = false; state.zoomed = -1; leaveEditing(); }
+    public void openVideos(int tab) { state.picking = false; state.screen = MosaicState.Screen.VIDEOS; state.tab = tab; state.page = 0; state.unseen = false; state.zoomed = -1; leaveEditing(); }
     /** One step back; false when the cameras are already on screen. */
     public boolean back() {
         if (state.screen == MosaicState.Screen.CAMERAS) return false;
+        if (state.screen == MosaicState.Screen.VIDEOS && state.picking) { state.picking = false; return true; }
         state.playing = false;
         state.screen = state.screen == MosaicState.Screen.REPLAY ? MosaicState.Screen.VIDEOS : MosaicState.Screen.CAMERAS;
         return true;
     }
+    /** A fresh list from the stick; the marks belong to the old one. */
+    public void clips(VideosPanel.Clip[] now) { state.clips = now; state.picked = new boolean[now.length]; if (now.length == 0) state.picking = false; page(0); }
+    /** The clips a button is about: those with a mark, or the one being watched. */
+    public int[] chosen() {
+        if (state.screen == MosaicState.Screen.REPLAY) return state.watched >= 0 && state.watched < state.clips.length ? new int[]{state.watched} : new int[0];
+        int[] out = new int[VideosPanel.picked(state)];
+        int n = 0;
+        for (int i = 0; i < state.picked.length; i++) if (state.picked[i]) out[n++] = i;
+        return out;
+    }
+    /** True when a tap on the lock should close it. */
+    public boolean wantLock() { for (int i : chosen()) if (!state.clips[i].locked) return true; return false; }
     public void page(int step) { state.page = Math.max(0, Math.min(VideosPanel.pages(state) - 1, state.page + step)); }
     /** Surveillance ended: straight to the pictures when something happened, one line otherwise. */
     public void returned(AbsenceReport report) {
@@ -102,6 +124,7 @@ public final class MosaicController {
         else state.toast = VideosPanel.summary(state, report, state.french);
     }
     public void play(String title, double at, double length, float[] marks) {
+        state.sure = false;
         state.screen = MosaicState.Screen.REPLAY; state.playing = true; state.replayFlat = false; state.replayTitle = title;
         state.replayAt = at; state.replayLength = length; state.replayMarks = marks;
     }
@@ -117,7 +140,7 @@ public final class MosaicController {
     }
     /** Everything that only concerns the screen itself; false when the owner has to do it. @param first false while a finger keeps sliding */
     public boolean tap(MosaicChrome.Hit h, boolean first) {
-        if (h.action != MosaicChrome.Action.RESET && h.action != MosaicChrome.Action.TUNE_RESET) state.sure = false;
+        if (h.action != MosaicChrome.Action.RESET && h.action != MosaicChrome.Action.TUNE_RESET && h.action != MosaicChrome.Action.CLIP_DELETE) state.sure = false;
         switch (h.action) {
             case TUNE_PAGE:
                 if (Opt.Page.values()[h.index].apart()) return false;
@@ -138,6 +161,19 @@ public final class MosaicController {
             case TUNE_PROFILE: tune.mark(); tune.profile(h.index); state.idle = 0; return true;
             case UNDO: undoEdit(); return true;
             case RESET: if (certain()) resetLayout(); else state.toast = (state.french ? "Remettre d’origine : " : "Back to original: ") + state.scene.label(state.french) + (state.french ? " ? Touche encore" : "? Tap again"); return true;
+            case PICK: state.picking = true; state.picked = new boolean[state.clips.length]; return true;
+            case PICK_ALL: boolean all = VideosPanel.picked(state) < state.picked.length; for (int i = 0; i < state.picked.length; i++) state.picked[i] = all; return true;
+            case CARD: if (!state.picking || h.index >= state.picked.length) return false; state.picked[h.index] = !state.picked[h.index]; return true;
+            case CLIP_LOCK: return chosen().length == 0;
+            case CLIP_DELETE:
+                int shut = 0;
+                int[] these = chosen();
+                for (int i : these) if (state.clips[i].locked) shut++;
+                if (these.length == 0) return true;
+                if (shut == these.length) { state.sure = false; state.toast = state.french ? "Verrouillé : déverrouille d’abord" : "Locked: unlock it first"; return true; }
+                if (certain()) return false;
+                state.toast = shut > 0 ? state.french ? shut + " verrouillée" + (shut > 1 ? "s" : "") + " : je n’y touche pas" : shut + " locked: left alone" : state.french ? "Suppression définitive : touche encore" : "Gone for good: tap again";
+                return true;
             case WAKE: state.idle = 0; return true;
             default: return false;
         }
@@ -204,6 +240,13 @@ public final class MosaicController {
     }
     private void remember(String kerbSide) { parkedKerb = kerbSide; store.put(KEY_PARKED, kerbSide); }
 
+    /** Straight from the floating button: looking for a space, or getting out of the one the car stands in. */
+    public void openPark(boolean out) {
+        if (state.park != null) return;
+        state.screen = MosaicState.Screen.CAMERAS; state.playing = false;
+        togglePark();
+        if (out) { park.begin(true, parkedKerb.isEmpty() ? !lastLeft : parkedKerb.equals("right")); measureOut(); offered = true; }
+    }
     public void togglePark() {
         state.zoomed = -1;
         leaveEditing();
@@ -211,7 +254,8 @@ public final class MosaicController {
         state.way = null;
         state.park = park;
         state.onLines = false; settled = true;
-        park.begin(true, !lastLeft);
+        // The same kind as last time: nothing to choose while someone waits behind.
+        park.begin(!"bay".equals(store.get(KEY_KIND)), !lastLeft);
     }
     /** @param signedKmh negative in reverse, NaN when unknown @param curvaturePerMm positive right, NaN when unknown */
     public void drive(double signedKmh, double curvaturePerMm, double seconds) {
@@ -220,16 +264,28 @@ public final class MosaicController {
         // Sensors often wake up only when the car leaves P: follow them until the driver sets the ends by hand.
         if (park.phase() == ParkAssist.Phase.PLACE && park.spot().leaving && !outSensors.isEmpty() && !outSensors.equals(state.frontCm + "/" + state.rearCm)) measureOut();
         ParkAssist.Phase before = park.phase();
+        boolean followed = park.following(), held = park.caught();
+        // Reverse was selected: go as soon as the lines have been looked at, and after a moment in any case.
+        if (startIn > 0) {
+            startIn -= seconds;
+            boolean looked = state.onLines && !followed && !held || settled && tries >= (park.spot().parallel ? 0 : 2) && !followed;
+            if (!state.reversing || park.phase() != ParkAssist.Phase.PLACE) startIn = 0;
+            else if (looked || startIn <= 0) { startIn = 0; park.confirm(); }
+        }
         park.update(signedKmh, curvaturePerMm * 1000, state.rearCm, state.frontCm, seconds);
+        // Stopped: one careful look at the lines from here. Driving on: the old lines are gone.
+        if (followed && !park.following() || held && !park.caught() && !park.following()) { settled = false; stubborn = false; tries = 0; }
+        if (park.following()) { state.onLines = false; lookedFor += seconds; }
+        else if (park.caught()) lookedFor += seconds;
         if (park.phase() != before && park.phase() == ParkAssist.Phase.DONE && park.spot().parallel) remember(park.spot().right ? "right" : "left");
     }
     /** Kerb, bay, getting out, and round again. */
     public void parkKind() {
         ParkSpot s = park.spot();
         state.onLines = false; settled = true;
-        if (state.way != null) { way.cancel(); state.way = null; park.begin(true, s.right); }
+        if (state.way != null) { way.cancel(); state.way = null; store.put(KEY_KIND, "kerb"); park.begin(true, s.right); }
         else if (s.leaving) { state.way = way; way.load(store.get(KEY_WAY + state.waySlot)); }
-        else if (s.parallel) park.begin(false, s.right);
+        else if (s.parallel) { store.put(KEY_KIND, "bay"); park.begin(false, s.right); }
         else { park.begin(true, s.right); measureOut(); }
     }
     /** The finger moves the space; lines are looked for once it lets go. */
@@ -237,7 +293,7 @@ public final class MosaicController {
         // Moved again right after it jumped onto a line: the driver knows better.
         if (state.onLines) stubborn = true;
         outSensors = "";
-        park.place(spot); state.onLines = false; settled = false;
+        park.place(spot); state.onLines = false; settled = false; tries = 2;
     }
     /** Shows the same place again, over the old one. */
     public void wayAgain() { if (state.way != null && way.phase() == Maneuver.Phase.SAVED) { way.load(null); wantGround = true; } }
@@ -249,15 +305,30 @@ public final class MosaicController {
         if (state.way != null) { boolean w = wantGround; wantGround = false; return w ? LineFinder.Request.ground() : null; }
         if (state.park == null || state.grip != ParkPanel.Grip.NONE || park.spot().leaving) return null;
         if (park.guiding()) return state.onLines ? new LineFinder.Request(park.spot(), true) : null;
-        if (park.phase() != ParkAssist.Phase.PLACE || settled) return null;
+        if (park.phase() != ParkAssist.Phase.PLACE) return null;
+        if (park.following() || park.caught()) {
+            if (lookedFor < 0.35) return null;
+            lookedFor = 0; seenFrom = park.whereabouts();
+            // Bays follow each other closely: look at the one beside the car and at the next one in turn.
+            probe++;
+            return new LineFinder.Request(park.caught() ? park.spot() : beside(park.home(), probe % 2 == 0 ? 0 : 0.9), false);
+        }
+        if (settled) return null;
         settled = true;
         if (stubborn) { stubborn = false; return null; }
-        return new LineFinder.Request(park.spot(), false);
+        return new LineFinder.Request(beside(park.spot(), tries == 0 ? 0 : tries == 1 ? 0.9 : -0.9), false);
     }
+    /** Stopped between two bays: first here, then the one ahead, then the one behind. */
+    private int tries, probe;
+    /** Seconds until the help starts by itself, 0 when it was not asked to. */
+    private double startIn;
+    private static ParkSpot beside(ParkSpot s, double ahead) { return s.parallel || ahead == 0 ? s : s.movedTo(s.forward + ahead, s.side); }
     public void lines(LineFinder.Result found) {
         if (found.ground != null) { if (state.way != null) { if (way.phase() == Maneuver.Phase.LOOKING) here = found.ground; else way.learn(found.ground); } return; }
+        if (state.park != null && found.spot == null && !found.request.follow() && settled && park.phase() == ParkAssist.Phase.PLACE && !park.following() && !park.caught() && !park.spot().parallel && tries < 2) { tries++; settled = false; return; }
         if (state.park == null || found.spot == null || state.grip != ParkPanel.Grip.NONE) return;
         if (found.request.follow()) park.correct(found.request.guess(), found.spot, 0.35);
+        else if (park.following() || park.caught()) { if (seenFrom != null) { park.catchOn(park.since(seenFrom, found.spot)); state.onLines = park.caught(); } }
         else if (park.phase() == ParkAssist.Phase.PLACE && settled) { park.place(found.spot); state.onLines = true; }
     }
     private static double metres(int cm) { return cm > 0 && cm < 150 ? cm / 100.0 : -1; }

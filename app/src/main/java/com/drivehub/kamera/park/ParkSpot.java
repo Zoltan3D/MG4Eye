@@ -39,6 +39,8 @@ public final class ParkSpot {
         double head = CAR_LENGTH / 2 + (front < 0 ? 0.7 : front), tail = CAR_LENGTH / 2 + (rear < 0 ? 0.7 : rear);
         return new ParkSpot(true, right, true, CAR_MIDDLE + (head - tail) / 2, 0, head + tail, 0);
     }
+    /** Same place with another length; the front end, beside the car ahead, stays. */
+    ParkSpot edges(double length) { return parallel ? edgeTo(false, forward + this.length / 2 - length) : this; }
     public ParkSpot otherSide() { return new ParkSpot(parallel, !right, leaving, forward, -side, length, -angle); }
     public ParkSpot turned(double angle) { return new ParkSpot(parallel, right, leaving, forward, side, length, angle); }
     ParkSpot at(double forward, double side, double angle) { return new ParkSpot(this, forward, side, angle); }

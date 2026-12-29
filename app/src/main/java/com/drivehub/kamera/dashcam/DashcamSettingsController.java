@@ -95,7 +95,10 @@ public final class DashcamSettingsController {
         String path = surveillancePrefs.getString(SurveillanceStore.KEY_DIRECTORY, "");
         surveillancePath.setText(path.isEmpty() ? activity.getString(R.string.surveillance_directory_default) : path);
     }
-    public static final int DEFAULT_SEGMENT_SEC = 30;
+    public static final int DEFAULT_SEGMENT_SEC = 60;
+    public static final String KEY_SEGMENT_SEC = "dashcamSegmentSec", KEY_STOP_WHEN_FULL = "dashcamStopWhenFull";
+    /** What the recorder writes, for estimating room. */
+    public static final int BITS_PER_SECOND = 9_000_000;
     public static final int DEFAULT_RETENTION_CLIP_COUNT = 10;
     public static final int DEFAULT_MAX_RETAINED_EVENT_DIRS = 5;
     public static final int MIN_RETENTION_CLIP_COUNT = 1;
@@ -931,8 +934,9 @@ public final class DashcamSettingsController {
     // ---------- Prefs getters / setters ----------
 
     // Returns the fixed segment duration (30 s); not user-configurable.
-    static int getSegmentDurationSec() {
-        return DEFAULT_SEGMENT_SEC;
+    /** Length of one clip; read again before every clip. */
+    public static int getSegmentDurationSec(SharedPreferences prefs) {
+        return prefs.getInt(KEY_SEGMENT_SEC, DEFAULT_SEGMENT_SEC);
     }
 
     static int getRecordingFps(SharedPreferences prefs) {

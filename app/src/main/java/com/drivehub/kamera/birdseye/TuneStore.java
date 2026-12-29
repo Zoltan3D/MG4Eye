@@ -2,7 +2,10 @@ package com.drivehub.kamera.birdseye;
 
 import android.content.SharedPreferences;
 import com.drivehub.kamera.mosaic.MosaicController;
+import com.drivehub.kamera.dashcam.DashcamSettingsController;
+import com.drivehub.kamera.dashcam.DashcamStorageManager;
 import com.drivehub.kamera.mosaic.Opt;
+import com.drivehub.kamera.mosaic.TunePanel;
 import com.drivehub.kamera.mosaic.Tune;
 import com.drivehub.kamera.settings.UiPrefs;
 import com.drivehub.kamera.steering.GuidelineWidth;
@@ -23,6 +26,8 @@ final class TuneStore implements MosaicController.Store {
         e.apply();
     }
 
+    /** The driver chose the internal memory; it has a limit of its own. */
+    private boolean inside() { return DashcamStorageManager.getStorageTarget(p) == DashcamStorageManager.TARGET_INTERNAL_ONLY; }
     private static int bit(boolean on) { return on ? 1 : 0; }
     private Integer shared(String name) {
         switch (Opt.valueOf(name)) {
@@ -37,6 +42,9 @@ final class TuneStore implements MosaicController.Store {
             case OPEN_D: return bit(UiPrefs.isParkingAutoOpenDriveEnabled(p));
             case STAY_R: return bit(p.getBoolean(UiPrefs.KEY_PARKING_REVERSE_FOREGROUND, true));
             case SIGNAL: return !UiPrefs.isOverlayOnSignalEnabled(p) ? 0 : UiPrefs.isSignalFullView(p) ? 2 : 1;
+            case DASH_LENGTH: { int sec = DashcamSettingsController.getSegmentDurationSec(p), i = 0; while (i < 4 && TunePanel.clipSeconds(i) < sec) i++; return i; }
+            case DASH_COUNT: return inside() ? DashcamSettingsController.getRetentionClipCount(p) : DashcamStorageManager.getUsbRetentionClipCount(p);
+            case DASH_FULL: return bit(p.getBoolean(DashcamSettingsController.KEY_STOP_WHEN_FULL, false));
             case SIGNAL_KMH: return UiPrefs.isLaneChangesOnlyEnabled(p) ? UiPrefs.getLaneChangeMinSpeedKmh(p) : 0;
             case SIGNAL_LATE: return Math.round(UiPrefs.getOverlayHideDelayMs(p) / 100f);
             case SIGNAL_ROUND: return UiPrefs.getTileCornerRadiusSetting(p);
@@ -61,6 +69,9 @@ final class TuneStore implements MosaicController.Store {
             case OPEN_D: e.putBoolean(UiPrefs.KEY_PARKING_AUTO_OPEN_DRIVE, on); return true;
             case STAY_R: e.putBoolean(UiPrefs.KEY_PARKING_REVERSE_FOREGROUND, on); return true;
             case SIGNAL: e.putBoolean(UiPrefs.KEY_OVERLAY_ON_SIGNAL, on); if (on) e.putBoolean(UiPrefs.KEY_SIGNAL_FULL_VIEW, v == 2); return true;
+            case DASH_LENGTH: e.putInt(DashcamSettingsController.KEY_SEGMENT_SEC, TunePanel.clipSeconds(v)); return true;
+            case DASH_COUNT: if (inside()) DashcamSettingsController.setRetentionClipCount(p, v); else DashcamStorageManager.setUsbRetentionClipCount(p, v); return true;
+            case DASH_FULL: e.putBoolean(DashcamSettingsController.KEY_STOP_WHEN_FULL, on); return true;
             case SIGNAL_KMH: e.putBoolean(UiPrefs.KEY_LANE_CHANGES_ONLY, on); if (on) e.putInt(UiPrefs.KEY_LANE_CHANGE_MIN_SPEED_KMH, v); return true;
             case SIGNAL_LATE: e.putInt(UiPrefs.KEY_OVERLAY_HIDE_DELAY_MS, v * 100); return true;
             case SIGNAL_ROUND: e.putInt(UiPrefs.KEY_TILE_CORNER_RADIUS, v); return true;

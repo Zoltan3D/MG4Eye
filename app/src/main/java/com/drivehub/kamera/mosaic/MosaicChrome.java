@@ -9,8 +9,8 @@ import com.drivehub.kamera.park.ParkSpot;
  */
 public final class MosaicChrome {
     public enum Action { NONE, CLOSE, ARRANGE, DONE, UNDO, RESET, KERB, SAVE_EVENT, SETTINGS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO, PARK_AGAIN,
-            VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS, PHONE, DASHCAM,
-            TUNE_PAGE, TUNE_SET, TUNE_TRY, TUNE_VIEW, TUNE_UNDO, TUNE_RESET, TUNE_PROFILE, TRAILER, WAKE }
+            VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS, PHONE, DASHCAM, PICK, PICK_ALL, CLIP_LOCK, CLIP_DELETE,
+            TUNE_PAGE, TUNE_SET, TUNE_TRY, TUNE_VIEW, TUNE_UNDO, TUNE_RESET, TUNE_PROFILE, TUNE_MORE, TRAILER, WAKE }
     public static final class Hit {
         public final Action action;
         /** Second number: the new value of a setting. */
@@ -29,10 +29,11 @@ public final class MosaicChrome {
             RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.PARK, Action.SETTINGS};
     /** Reversing: only what helps to park, in the same places as before. */
     private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB, Action.PARK},
-            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS};
+            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS},
+            RAIL_CLIPS = {Action.BACK, Action.PICK, null, null, Action.PHONE, Action.DASHCAM}, RAIL_PICK = {Action.BACK}, RAIL_WATCH = {Action.BACK, null, Action.FLAT, Action.GLASS, Action.CLIP_LOCK, Action.CLIP_DELETE};
     private static final Action[] RAIL_EDIT = {Action.DONE, Action.UNDO, Action.RESET};
     private static Action[] rail(MosaicState m) {
-        if (m.screen != MosaicState.Screen.CAMERAS) return m.screen == MosaicState.Screen.VIDEOS ? RAIL_VIDEOS : RAIL_REPLAY;
+        if (m.screen != MosaicState.Screen.CAMERAS) return m.screen == MosaicState.Screen.VIDEOS ? m.picking ? RAIL_PICK : m.tab > 0 && m.clips.length > 0 ? RAIL_CLIPS : RAIL_VIDEOS : m.watched >= 0 ? RAIL_WATCH : RAIL_REPLAY;
         return m.editing ? RAIL_EDIT : m.park != null ? RAIL_PARK : m.reversing ? RAIL_REVERSE : m.canEdit ? RAIL : RAIL_DRIVE;
     }
 
@@ -278,7 +279,7 @@ public final class MosaicChrome {
             if (rail[i] == null) continue;
             float[] k = key(i);
             float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2 - (rail[i] == Action.DASHCAM ? 19 : 13) * s;
-            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.RESET && m.sure || rail[i] == Action.PARK && m.park != null || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat || rail[i] == Action.PHONE && !m.phone.isEmpty();
+            boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || (rail[i] == Action.RESET || rail[i] == Action.CLIP_DELETE) && m.sure || rail[i] == Action.CLIP_LOCK && locked(m) || rail[i] == Action.PARK && m.park != null || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat || rail[i] == Action.PHONE && !m.phone.isEmpty();
             boolean off = rail[i] == Action.ARRANGE && !m.canEdit || rail[i] == Action.UNDO && !m.canUndo;
             p.fillRound(k[0], k[1], k[2], k[3], 22 * s, on ? accent : KEY);
             int ink = on ? 0xFF0A1420 : off ? 0xFF5A6673 : TEXT;
@@ -301,6 +302,15 @@ public final class MosaicChrome {
                 case PHONE:
                     p.strokeRound(cx - 13 * s, cy - 23 * s, 26 * s, 46 * s, 7 * s, 4 * s, ink);
                     p.polyline(new float[]{cx - 4 * s, cy + 15 * s, cx + 4 * s, cy + 15 * s}, false, 3 * s, ink); break;
+                case PICK: // a list with one mark set
+                    p.strokeRound(cx - 22 * s, cy - 22 * s, 44 * s, 44 * s, 10 * s, 4 * s, ink);
+                    line(p, ink, false, cx - 10 * s, cy + 1 * s, cx - 2 * s, cy + 9 * s, cx + 12 * s, cy - 8 * s); break;
+                case CLIP_LOCK: padlock(p, cx, cy, 1.25f * s, ink, locked(m)); break;
+                case CLIP_DELETE:
+                    p.polyline(new float[]{cx - 19 * s, cy - 14 * s, cx + 19 * s, cy - 14 * s}, false, 4 * s, ink);
+                    p.polyline(new float[]{cx - 6 * s, cy - 20 * s, cx + 6 * s, cy - 20 * s}, false, 4 * s, ink);
+                    p.polyline(new float[]{cx - 14 * s, cy - 13 * s, cx - 11 * s, cy + 20 * s, cx + 11 * s, cy + 20 * s, cx + 14 * s, cy - 13 * s}, false, 4 * s, ink);
+                    for (int j = -1; j <= 1; j += 2) p.polyline(new float[]{cx + j * 4.5f * s, cy - 5 * s, cx + j * 4.5f * s, cy + 12 * s}, false, 3 * s, ink); break;
                 case FLAT: // four pictures
                     for (int j = 0; j < 4; j++) p.fillRound(cx - 23 * s + (j % 2) * 25 * s, cy - 18 * s + (j / 2) * 20 * s, 21 * s, 16 * s, 4 * s, ink); break;
                 case GLASS: // see-through car
@@ -330,6 +340,16 @@ public final class MosaicChrome {
         }
     }
 
+    static void padlock(Painter p, float cx, float cy, float s, int ink, boolean shut) {
+        p.fillRound(cx - 13 * s, cy - 2 * s, 26 * s, 20 * s, 5 * s, ink);
+        float lift = shut ? 0 : -5 * s;
+        float[] bow = new float[22];
+        for (int i = 0; i < 9; i++) { double a = Math.toRadians(180 - i * 22.5); bow[2 + 2 * i] = cx + (float) Math.cos(a) * 8 * s; bow[3 + 2 * i] = cy - 8 * s + lift - (float) Math.sin(a) * 8 * s; }
+        bow[0] = bow[2]; bow[1] = cy; bow[20] = bow[18]; bow[21] = shut ? cy : cy - 9 * s;
+        p.polyline(bow, false, 4 * s, ink);
+    }
+    private static boolean locked(MosaicState m) { return m.watched >= 0 && m.watched < m.clips.length && m.clips[m.watched].locked; }
+
     /** Every key says what a tap does. */
     static String word(Action a, MosaicState m) {
         boolean fr = m.french;
@@ -347,6 +367,9 @@ public final class MosaicChrome {
             case RESET: return m.sure ? fr ? "Sûr ?" : "Sure?" : fr ? "D’origine" : "Original";
             case GLASS: return fr ? "Transparence" : "See-through";
             case FLAT: return fr ? "4 caméras" : "4 cameras";
+            case PICK: return fr ? "Sélection" : "Select";
+            case CLIP_LOCK: return locked(m) ? fr ? "Verrouillée" : "Locked" : fr ? "Verrouiller" : "Lock";
+            case CLIP_DELETE: return m.sure ? fr ? "Sûr ?" : "Sure?" : fr ? "Supprimer" : "Delete";
             case PHONE: return fr ? "Téléphone" : "Phone";
             default:
                 switch (m.rec) {

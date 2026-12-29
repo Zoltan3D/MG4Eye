@@ -39,6 +39,15 @@ public enum Opt {
     KERB_CM(Page.KERB, Kind.SWITCH, "Mesurer la distance", "Measure the distance", 1, 0, 1, 1, "", "", "", TileKind.KERB),
     KERB_KMH(Page.KERB, Kind.SLIDER, "Se ferme au-dessus de", "Closes above", 15, 5, 40, 5, "km/h", "", "", TileKind.KERB),
 
+    P_BUTTON(Page.PARK, Kind.SWITCH, "Bouton P sur l’écran", "P button on the screen", 1, 0, 1, 1, "", "", "", TileKind.TOP),
+    P_KMH(Page.PARK, Kind.SLIDER, "Il apparaît sous", "It appears below", 10, 0, 20, 5, "kmhstop", "", "", TileKind.TOP),
+    P_SIZE(Page.PARK, Kind.CHOICE, "Taille du bouton", "Size of the button", 0, 0, 2, 1, "", "Petit|Moyen|Grand", "Small|Medium|Large", TileKind.TOP),
+    P_AUTO(Page.PARK, Kind.SWITCH, "La marche arrière lance l’aide", "Reverse starts the help", 1, 0, 1, 1, "", "", "", TileKind.TOP),
+
+    DASH_LENGTH(Page.DASHCAM, Kind.CHOICE, "Durée d’une séquence", "Length of a clip", 1, 0, 4, 1, "", "30 s|1 min|2 min|3 min|5 min", "30 s|1 min|2 min|3 min|5 min", TileKind.FRONT),
+    DASH_COUNT(Page.DASHCAM, Kind.SLIDER, "Séquences gardées", "Clips kept", 100, 10, 500, 10, "", "", "", TileKind.FRONT),
+    DASH_FULL(Page.DASHCAM, Kind.CHOICE, "Quand c’est plein", "When full", 0, 0, 1, 1, "", "Effacer l’ancienne|Arrêter", "Drop the oldest|Stop", TileKind.FRONT),
+
     CLOSE(Page.OPENING, Kind.SWITCH, "Fermer en repartant", "Close when driving off", 1, 0, 1, 1, "", "", "", null),
     CLOSE_KMH(Page.OPENING, Kind.SLIDER, "Fermer au-dessus de", "Close above", 15, 5, 60, 5, "km/h", "", "", null),
     CLOSE_P(Page.OPENING, Kind.SWITCH, "Fermer en passant sur P", "Close when selecting P", 1, 0, 1, 1, "", "", "", null),
@@ -55,9 +64,9 @@ public enum Opt {
     public enum Kind { CHOICE, SWITCH, SLIDER, COLOR }
     public enum Page {
         PROFILE("Profils", "Profiles"), SCREEN("Écran", "Screen"), PICTURE("Image", "Picture"), PATHS("Trajectoires", "Paths"), MARKS("Repères", "Marks"),
-        ZOOM("Zoom auto", "Auto zoom"), KERB("Trottoir", "Kerb"), OPENING("Ouverture", "Opening"), SIGNAL("Clignotants", "Indicators"), DASHCAM("Dashcam", "Dashcam"), OTHER("Système", "System");
+        ZOOM("Zoom auto", "Auto zoom"), KERB("Trottoir", "Kerb"), PARK("Se garer", "Parking"), OPENING("Ouverture", "Opening"), SIGNAL("Clignotants", "Indicators"), DASHCAM("Dashcam", "Dashcam"), OTHER("Système", "System");
         /** Pages of their own, opened on top of this screen. */
-        public boolean apart() { return this == DASHCAM || this == OTHER; }
+        public boolean apart() { return this == OTHER; }
         public final String fr, en;
         Page(String fr, String en) { this.fr = fr; this.en = en; }
         public String label(boolean french) { return french ? fr : en; }
@@ -97,6 +106,7 @@ public enum Opt {
         if ("cm0".equals(unit)) return v == 0 ? french ? "Non" : "Off" : v + " cm";
         if ("cm10".equals(unit)) return v == min ? french ? "Non" : "Off" : metres(v * 10, french);
         if ("kmh0".equals(unit)) return v == 0 ? french ? "Toujours" : "Always" : v + " km/h";
+        if ("kmhstop".equals(unit)) return v == 0 ? french ? "À l’arrêt" : "Standing" : v + " km/h";
         if ("dm".equals(unit)) return tenth(v, french) + " m";
         if ("s".equals(unit)) return v == 0 ? "0 s" : tenth(v, french) + " s";
         return unit.isEmpty() ? String.valueOf(v) : v + " " + unit;

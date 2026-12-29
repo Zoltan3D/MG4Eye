@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
+import com.drivehub.kamera.dashcam.ClipKeeper;
 import com.drivehub.kamera.dashcam.DashcamStorageManager;
 import com.drivehub.kamera.mosaic.VideosPanel;
 import java.io.File;
@@ -20,15 +21,18 @@ final class VideoLibrary {
     static final class Film {
         final String id, photo;
         final long at;
-        final boolean saved;
+        final boolean saved, locked;
         final File[] files;
-        Film(String id, long at, boolean saved, String photo, List<File> files) { this.id = id; this.at = at; this.saved = saved; this.photo = photo; this.files = files.toArray(new File[0]); }
+        /** Of a saved clip; null for the loop. */
+        File folder() { return saved ? new File(id) : null; }
+        Film(String id, long at, boolean saved, String photo, List<File> files) { this.id = id; this.at = at; this.saved = saved; this.photo = photo; this.files = files.toArray(new File[0]); locked = ClipKeeper.locked(folder(), this.files); }
     }
     private static final long GAP_MS = 45_000;
     private static final int MOST = 40;
     private VideoLibrary() {}
 
-    static List<Film> scan(Context context) {
+    /** @param single every clip of the loop by itself instead of whole drives */
+    static List<Film> scan(Context context, boolean single) {
         List<Film> out = new ArrayList<>();
         File root = DashcamStorageManager.readableRecordsDirectory(context);
         if (root == null) return out;
@@ -47,11 +51,11 @@ final class VideoLibrary {
         List<File> drive = new ArrayList<>();
         List<Film> drives = new ArrayList<>();
         for (int i = 0; i < rolling.size(); i++) {
-            if (!drive.isEmpty() && start(rolling.get(i)) - rolling.get(i - 1).lastModified() > GAP_MS) { drives.add(drive(drive)); drive = new ArrayList<>(); }
+            if (!drive.isEmpty() && (single || start(rolling.get(i)) - rolling.get(i - 1).lastModified() > GAP_MS)) { drives.add(drive(drive)); drive = new ArrayList<>(); }
             drive.add(rolling.get(i));
         }
         if (!drive.isEmpty()) drives.add(drive(drive));
-        for (int i = drives.size() - 1; i >= 0 && out.size() < 2 * MOST; i--) out.add(drives.get(i));
+        for (int i = drives.size() - 1; i >= 0 && out.size() < (single ? 600 : 2 * MOST); i--) out.add(drives.get(i));
         out.sort((a, b) -> Long.compare(b.at, a.at));
         return out;
     }
@@ -87,7 +91,7 @@ final class VideoLibrary {
     }
     static VideosPanel.Clip card(Film f) {
         int seconds = (int) Math.max(1, (f.files[f.files.length - 1].lastModified() - start(f.files[0])) / 1000);
-        return new VideosPanel.Clip(f.id, f.at, seconds, f.saved, f.photo);
+        return new VideosPanel.Clip(f.id, f.at, seconds, f.saved, f.locked, f.photo);
     }
     /** A stored picture, or the front camera out of a recording. */
     static Bitmap picture(String name, File folder) {

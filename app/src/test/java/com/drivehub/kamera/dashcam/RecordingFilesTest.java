@@ -51,4 +51,13 @@ public class RecordingFilesTest {
         assertTrue(first > synced);
         assertTrue(second > first);
     }
+
+    @Test public void lockedClipsStayAndDoNotCount() throws Exception {
+        File locked = temp.newFile("261027100000.mp4"), mark = temp.newFile("261027100000.lock");
+        File second = temp.newFile("261027110000.mp4"), third = temp.newFile("261027120000.mp4");
+        File[] all = {third, mark, locked, second};
+        assertEquals(2, RecordingFiles.loose(all));
+        assertEquals(java.util.Collections.singletonList(second), RecordingFiles.deletionCandidates(all, 1, java.util.Collections.emptySet()));
+        assertTrue("room for two loose ones", RecordingFiles.deletionCandidates(all, 2, java.util.Collections.emptySet()).isEmpty());
+    }
 }

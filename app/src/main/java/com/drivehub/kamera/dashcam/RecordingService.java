@@ -95,9 +95,9 @@ public class RecordingService extends Service {
     private static final String CHANNEL_ID = "mg4_recording";
     private static final int NOTIF_ID = 42;
     private static final int TOTAL_CAMERAS = 4;
-    private static final int EVENT_SEGMENTS_BEFORE_CURRENT = 2;
-    private static final int EVENT_SEGMENTS_AFTER_CURRENT = 2;
-    private static final int FUTURE_ONLY_EVENT_SEGMENTS = 3;
+    /** Clips kept before and after the present one, about a minute each way. */
+    private int around() { return DashcamSettingsController.getSegmentDurationSec(prefs()) < 60 ? 2 : 1; }
+    private int futureOnlySegments() { return around() + 1; }
     private static final long ERROR_OVERLAY_DELAY_MS = 5_000L;
 
     private static volatile boolean sServiceRunning = false;
@@ -957,7 +957,7 @@ public class RecordingService extends Service {
             if (!recordingEnabled()) {
                 return START_STICKY;
             }
-            if (armEventCapture(EVENT_SEGMENTS_BEFORE_CURRENT, EVENT_SEGMENTS_AFTER_CURRENT)) {
+            if (armEventCapture(around(), around())) {
                 DashcamEventOverlayService.showConfirmation(this);
             }
             return START_STICKY;
@@ -1020,7 +1020,7 @@ public class RecordingService extends Service {
         // NOTE: For now we only record MP4 clips, not speed or turn-signal data.
         SharedPreferences prefs = prefs();
         boolean enabled = prefs.getBoolean(DashcamSettingsController.KEY_ENABLED, false);
-        int segmentSec = DashcamSettingsController.getSegmentDurationSec();
+        int segmentSec = DashcamSettingsController.getSegmentDurationSec(prefs());
 
         if (!enabled || segmentSec <= 0) {
             publishStatus(STATUS_OFF, 0, TOTAL_CAMERAS, "");
@@ -1056,6 +1056,11 @@ public class RecordingService extends Service {
             // Read every iteration so settings edits take effect between segments. USB and
             // internal storage carry separate retention limits.
             int keepSegments = DashcamStorageManager.getActiveRetentionClipCount(prefs, activeBaseIsUsb);
+            segmentMs = DashcamSettingsController.getSegmentDurationSec(prefs) * 1000L;
+            if (!makeRoom(baseDir, keepSegments, segmentMs)) {
+                if (!waitWhileFull(baseDir, keepSegments)) break;
+                continue;
+            }
             long segmentStartWallMs = System.currentTimeMillis();
             String baseName = makeTimestampBase(segmentStartWallMs, "yyMMddHHmmssSSS");
             boolean startedAnyCamera = recordClip(baseDir, segmentMs, baseName, keepSegments);
@@ -1084,7 +1089,7 @@ public class RecordingService extends Service {
     }
 
     private void recordFutureOnlyEventLoop() {
-        int segmentSec = DashcamSettingsController.getSegmentDurationSec();
+        int segmentSec = DashcamSettingsController.getSegmentDurationSec(prefs());
         if (segmentSec <= 0) {
             publishStatus(STATUS_OFF, 0, TOTAL_CAMERAS, "");
             futureOnlyEventSession = false;
@@ -1101,7 +1106,7 @@ public class RecordingService extends Service {
 
         long segmentMs = segmentSec * 1000L;
         boolean endedWithFatalError = false;
-        int remainingSegments = FUTURE_ONLY_EVENT_SEGMENTS;
+        int remainingSegments = futureOnlySegments();
 
         while (!stopRequested && remainingSegments > 0) {
             if (!waitForOemPauseToClear(prefs())) break;
@@ -1159,7 +1164,7 @@ public class RecordingService extends Service {
                 720,
                 480,
                 recordingFps,
-                9_000_000,
+                DashcamSettingsController.BITS_PER_SECOND,
                 signature,
                 showSpeed,
                 cameraMask);
@@ -1301,7 +1306,7 @@ public class RecordingService extends Service {
         if (resolveActiveBaseDir(true) == null) {
             return false;
         }
-        if (!armEventCapture(0, FUTURE_ONLY_EVENT_SEGMENTS - 1)) {
+        if (!armEventCapture(0, futureOnlySegments() - 1)) {
             return false;
         }
         futureOnlyEventSession = true;
@@ -1534,6 +1539,39 @@ public class RecordingService extends Service {
         return false;
     }
 
+    private boolean toldFull;
+    /** Room for one more clip, by number and by space. Only loose clips of the loop are ever given up. */
+    private boolean makeRoom(File baseDir, int keep, long segmentMs) {
+        File[] files = baseDir.listFiles();
+        int loose = RecordingFiles.loose(files);
+        boolean stop = prefs().getBoolean(DashcamSettingsController.KEY_STOP_WHEN_FULL, false);
+        if (stop && loose >= keep) return false;
+        long need = segmentMs / 1000 * DashcamSettingsController.BITS_PER_SECOND / 8 * 5 / 4 + 100_000_000L;
+        // A mount that does not tell its size must not cost any clip.
+        while (baseDir.getTotalSpace() > 0 && baseDir.getUsableSpace() < need) {
+            if (stop || loose < 2) return false;
+            int before = loose;
+            synchronized (eventLock) { cleanupOldSegments(baseDir, loose - 1, collectProtectedBasesLocked()); }
+            loose = RecordingFiles.loose(baseDir.listFiles());
+            if (loose >= before) return false;
+        }
+        toldFull = false;
+        return true;
+    }
+    /** Says it once, then looks again now and then: a clip may be deleted or a setting changed. */
+    private boolean waitWhileFull(File baseDir, int keep) {
+        if (!toldFull) {
+            toldFull = true;
+            DevRuntimeLog.add("RecordingService", "Full: " + RecordingFiles.loose(baseDir.listFiles()) + " of " + keep + " clips, free " + baseDir.getUsableSpace());
+            DashcamEventOverlayService.showRecordingError(this, R.string.dashcam_full, R.string.dashcam_full);
+        }
+        publishStatus(STATUS_ERROR, 0, TOTAL_CAMERAS, "full");
+        // Waiting is not a fault of the recorder.
+        lastSegmentAt = SystemClock.elapsedRealtime();
+        synchronized (stateLock) { try { stateLock.wait(3000L); } catch (InterruptedException ignored) { } }
+        return !stopRequested && recordingEnabled();
+    }
+
     private void cleanupOldSegments(File baseDir, int keepSegments, Set<String> protectedBases) {
         synchronized (ReviewFileAccess.LOCK) {
             boolean changed = false;
@@ -1555,7 +1593,8 @@ public class RecordingService extends Service {
             if (files == null) return;
             List<File> eventDirs = new ArrayList<>();
             for (File f : files) {
-                if (f.isDirectory() && f.getName().startsWith("event_")) {
+                // Saved clips are locked: only those the driver released are ever given up.
+                if (f.isDirectory() && f.getName().startsWith("event_") && new File(f, RecordingFiles.UNLOCKED).exists()) {
                     eventDirs.add(f);
                 }
             }

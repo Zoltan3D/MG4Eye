@@ -87,15 +87,15 @@ public final class ParkPanel {
         if (m.way != null) { way(p, m, top, width, height, rail, s); return; }
         ParkAssist a = m.park;
         boolean fr = m.french, placing = a.phase() == Phase.PLACE, good = a.problem() == ParkAssist.Problem.NONE;
-        int color = !placing || good ? MosaicChrome.GREEN : MosaicChrome.AMBER;
+        int color = placing && a.following() ? MosaicChrome.TEXT : !placing || good ? MosaicChrome.GREEN : MosaicChrome.AMBER;
         if (a.phase() != Phase.LOST) space(p, a, top, color, placing, s);
         float[] r = panel(width, height, rail, s);
         p.fillRound(r[0], r[1], r[2], r[3], 20 * s, 0xFF12161C);
         float x = r[0] + 28 * s, y = r[1];
         if (placing) {
-            p.text(a.spot().leaving ? fr ? "Vérifie les deux bouts du cadre" : "Check both ends of the frame" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+            p.text(a.spot().leaving ? fr ? "Vérifie les deux bouts du cadre" : "Check both ends of the frame" : a.following() ? fr ? "Avance, le cadre te suit" : "Drive on, the frame comes along" : a.caught() ? fr ? "Place vue : arrête-toi" : "Space seen: stop here" : good ? fr ? "Passe en marche arrière" : "Select reverse" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
             p.circle(x + 9 * s, y + 104 * s, 9 * s, color);
-            p.text(verdict(a, fr) + (m.onLines ? fr ? " · calé sur les lignes" : " · on the lines" : ""), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
+            p.text((a.following() ? fr ? "Arrête-toi quand il est sur la place" : "Stop when it lies on the space" : verdict(a, fr) + (m.onLines ? fr ? " · calé sur les lignes" : " · on the lines" : good && !a.spot().leaving ? fr ? " · glisse-le si besoin" : " · drag it if needed" : "")), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
             key(p, button(0, width, height, rail, s), a.spot().leaving ? fr ? "Sortir" : "Get out" : a.spot().parallel ? fr ? "Créneau" : "Kerb" : fr ? "Bataille" : "Bay", false, true, s);
             key(p, button(1, width, height, rail, s), a.spot().right ? fr ? "À droite" : "Right" : fr ? "À gauche" : "Left", false, true, s);
             key(p, button(2, width, height, rail, s), fr ? "C’est parti" : "Start", true, good, s);

@@ -224,11 +224,71 @@ public class ParkAssistTest {
         assertTrue(d.assist.obstacle());
     }
 
-    @Test public void theSpaceStaysOnTheGroundWhenTheCarMoves() {
+    private static void roll(ParkAssist a, double kmh, double curvature, double seconds) { for (double t = 0; t < seconds - 1e-9; t += 0.05) a.update(kmh, curvature, -1, -1, 0.05); }
+
+    @Test public void theFrameTravelsUntilTheCarStopsAndComesAlongAgain() {
         ParkAssist a = new ParkAssist(LOCK);
         a.begin(true, true);
         double before = a.spotOutline()[0];
-        for (int i = 0; i < 20; i++) a.update(3.6, 0, -1, -1, 0.05);
-        assertEquals(before - 1, a.spotOutline()[0], 1e-6);
+        roll(a, 8, 0, 6);
+        assertTrue(a.following());
+        assertEquals("beside the car", before, a.spotOutline()[0], 1e-6);
+        roll(a, 0, 0, 0.6);
+        assertFalse("standing chooses the space", a.following());
+        roll(a, 3.6, 0, 1);
+        assertEquals("a little creeping leaves it on the ground", before - 1, a.spotOutline()[0], 1e-6);
+        assertFalse(a.following());
+        roll(a, 3.6, 0, 0.5);
+        assertTrue("driving on takes it along", a.following());
+        assertEquals(before, a.spotOutline()[0], 1e-6);
+    }
+
+    @Test public void reversingDoesNotTakeTheFrameAlong() {
+        ParkAssist a = new ParkAssist(LOCK);
+        a.begin(false, true);
+        roll(a, 0, 0, 0.6);
+        double before = a.spotOutline()[0];
+        roll(a, -3, 0, 2);
+        assertFalse(a.following());
+        assertTrue(a.spotOutline()[0] > before + 1);
+    }
+
+    /** Bays of 2.5 m along the road; each picture is worked out 0.2 s after it was taken. */
+    @Test public void theFrameJumpsFromBayToBayAndStaysOnTheLastOne() {
+        ParkAssist a = new ParkAssist(LOCK);
+        a.begin(false, true);
+        double road = 0;
+        double[] pose = null; ParkSpot seen = null;
+        java.util.Set<Long> bays = new java.util.HashSet<>();
+        for (int i = 0; i < 160; i++) {
+            double kmh = i < 120 ? 7 : 0;
+            a.update(kmh, 0, -1, -1, 0.05); road += kmh / 3.6 * 0.05;
+            if (i % 8 == 0 && (a.following() || a.caught())) {
+                ParkSpot guess = a.caught() ? a.spot() : a.home();
+                pose = a.whereabouts();
+                double bay = Math.round((road + guess.forward) / 2.5) * 2.5 - road;
+                seen = new ParkSpot(false, true, bay, guess.side, ParkSpot.BAY_LENGTH);
+            }
+            if (i % 8 == 4 && pose != null) { a.catchOn(a.since(pose, seen)); pose = null; }
+            if (a.caught()) {
+                double k = (road + a.spot().forward) / 2.5;
+                assertEquals("on the lines at " + road, Math.round(k), k, 0.01);
+                bays.add(Math.round(k));
+            }
+            assertTrue("never left behind", Math.abs(a.spot().forward - a.home().forward) < 1.5);
+        }
+        assertTrue(bays.toString(), bays.size() >= 4);
+        assertFalse(a.following());
+        assertEquals(0, Math.IEEEremainder(road + a.spot().forward, 2.5), 0.03);
+    }
+
+    @Test public void theIndicatorPutsTheFrameOnTheOtherSide() {
+        ParkAssist a = new ParkAssist(LOCK);
+        a.begin(true, true);
+        roll(a, 8, 0, 1);
+        a.side(false);
+        assertFalse(a.spot().right);
+        assertTrue(a.spot().side < 0);
+        assertTrue(a.following());
     }
 }

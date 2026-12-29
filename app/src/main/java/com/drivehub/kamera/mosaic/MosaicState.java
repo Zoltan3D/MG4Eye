@@ -83,7 +83,12 @@ public final class MosaicState {
     /** Last surveillance, or null. */
     public com.drivehub.kamera.guard.AbsenceReport absence;
     public VideosPanel.Clip[] clips = {};
-    /** 0 absence, 1 drives. */
+    /** Clips with a mark while several are chosen; same order as {@link #clips}. */
+    public boolean picking;
+    public boolean[] picked = {};
+    /** The clip in the player, or -1 for the pictures of the absence. */
+    public int watched = -1;
+    /** 0 absence, 1 drives, 2 every clip. */
     public int tab, page;
     /** Added to UTC to get the time on the wall. */
     public long zoneMs;

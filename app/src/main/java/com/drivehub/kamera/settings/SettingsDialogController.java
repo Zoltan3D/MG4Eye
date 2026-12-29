@@ -258,7 +258,6 @@ public final class SettingsDialogController {
         v.swLockTileResizing = dialog.findViewById(R.id.switchLockTileResizing);
         v.swLockTileMoving = dialog.findViewById(R.id.switchLockTileMoving);
         v.swOemAvmCoexist = dialog.findViewById(R.id.switchOemAvmCoexist);
-        v.swAllowBetaUpdates = dialog.findViewById(R.id.switchAllowBetaUpdates);
         v.seekOverlayHideDelay = dialog.findViewById(R.id.seekOverlayHideDelay);
         v.etOverlayHideDelayValue = dialog.findViewById(R.id.etOverlayHideDelayValue);
         v.seekOverlayMinShow = dialog.findViewById(R.id.seekOverlayMinShow);
@@ -731,8 +730,7 @@ public final class SettingsDialogController {
                         views.swLockTileResizing,
                         views.swLockTileMoving,
                         views.swDevPerformanceOverlay,
-                        views.swDevSignalPolling,
-                        views.swAllowBetaUpdates
+                        views.swDevSignalPolling
                 },
                 new SeekBar[]{
                         views.seekDashcamStatusIconX,
@@ -887,16 +885,7 @@ public final class SettingsDialogController {
     }
 
     private void wireOta() {
-        ota.setup(
-                dialog,
-                dialog.findViewById(R.id.tvDialogUpdateTag),
-                dialog.findViewById(R.id.switchAllowBetaUpdates),
-                dialog.findViewById(R.id.tvUpdateReleaseTitle),
-                dialog.findViewById(R.id.tvUpdateChannelStatus),
-                dialog.findViewById(R.id.tvUpdateChangelog),
-                dialog.findViewById(R.id.tvUpdateSourceGithub),
-                dialog.findViewById(R.id.tvUpdateSourceGitlab)
-        );
+        ota.setup(dialog);
     }
 
     // ---------------------------------------------------------------- dev status
@@ -1013,7 +1002,6 @@ public final class SettingsDialogController {
         Switch swLockTileResizing;
         Switch swLockTileMoving;
         Switch swOemAvmCoexist;
-        Switch swAllowBetaUpdates;
         SeekBar seekOverlayHideDelay;
         EditText etOverlayHideDelayValue;
         SeekBar seekOverlayMinShow;

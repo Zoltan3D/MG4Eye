@@ -43,5 +43,6 @@ public class BootReceiver extends BroadcastReceiver {
         } catch (Exception e) {
             Log.w(TAG, "Failed to start SignalService on boot", e);
         }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) com.drivehub.kamera.ota.OtaWatch.afterUpdate(context);
     }
 }

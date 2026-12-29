@@ -89,4 +89,25 @@ public class MosaicControllerTest {
         }
         assertTrue(parking);
     }
+
+    @Test public void floatingButtonStopAndReverseIsAllItTakes() {
+        MosaicController c = controller();
+        c.vehicle(4, false, 6, false, true);
+        c.openPark(false);
+        for (int i = 0; i < 40; i++) { c.vehicle(4, false, 6, false, true); c.drive(6, 0, 0.05); }
+        assertTrue(c.state.park.following());
+        for (int i = 0; i < 20; i++) { c.vehicle(4, false, 0, false, false); c.drive(0, 0, 0.05); }
+        assertFalse(c.state.park.following());
+        c.vehicle(2, true, 0, false, false);
+        for (int i = 0; i < 40; i++) c.drive(0, 0, 0.05);
+        assertTrue("reverse starts the help", c.state.park.guiding());
+    }
+    @Test public void floatingButtonInPShowsTheWayOut() {
+        MosaicController c = controller();
+        c.vehicle(1, false, 0, false, false);
+        c.openPark(true);
+        assertTrue(c.state.park.spot().leaving);
+        c.vehicle(2, true, 0, false, false);
+        assertFalse("getting out is started by hand", c.state.park.guiding());
+    }
 }

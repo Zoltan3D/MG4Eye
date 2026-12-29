@@ -527,6 +527,7 @@ public class SignalService extends Service {
         super.onCreate();
         sInstance = this;
         mainHandler.postDelayed(usbCheck, 20_000);
+        parkSign = new com.drivehub.kamera.park.ParkButtonOverlay(this, this::onParkButton);
         recordingDot = new com.drivehub.kamera.dashcam.StatusIconOverlay(this);
         UiPrefs.getPrefs(this).registerOnSharedPreferenceChangeListener(dotListener);
         updateRecordingDot();
@@ -771,6 +772,32 @@ public class SignalService extends Service {
         prefs.registerOnSharedPreferenceChangeListener(oemCoexistPrefListener);
     }
 
+    private final com.drivehub.kamera.park.ParkButton parkButton = new com.drivehub.kamera.park.ParkButton();
+    private com.drivehub.kamera.park.ParkButtonOverlay parkSign;
+    private static volatile int parkWanted;
+    /** Asked once by the camera screen: 0 nothing, 1 look for a space, 2 get out of this one. */
+    public static int takePark() { int was = parkWanted; parkWanted = 0; return was; }
+    private void updateParkButton(int gear, float kmh) {
+        if (parkSign == null) return;
+        SharedPreferences prefs = UiPrefs.getPrefs(this);
+        int below = tuned(prefs, com.drivehub.kamera.mosaic.Opt.P_KMH);
+        boolean busy = MainActivity.isMainVisible() || gear == REVERSE_GEAR_VALUE || kmh < 30 && isOemAvmInForeground();
+        parkSign.show(parkButton.update(tuned(prefs, com.drivehub.kamera.mosaic.Opt.P_BUTTON) == 1, below, kmh, busy), tuned(prefs, com.drivehub.kamera.mosaic.Opt.P_SIZE));
+    }
+    private static int tuned(SharedPreferences prefs, com.drivehub.kamera.mosaic.Opt o) {
+        try { return o.fit(Integer.parseInt(prefs.getString(com.drivehub.kamera.mosaic.Tune.key(o), String.valueOf(o.normal)))); }
+        catch (NumberFormatException odd) { return o.normal; }
+    }
+    private void onParkButton() {
+        parkWanted = currentGear == 1 ? 2 : 1;
+        parkSign.hide();
+        // As a parking view it also closes by itself when driving off.
+        float kmh = VehicleSpeedReader.readSpeedKmhOrNaN();
+        if (isParkingAutomationReady() && !(kmh > UiPrefs.getParkingAutoCloseSpeedKmh(UiPrefs.getPrefs(this)) - 2)) { openAutomaticParking(CameraIndex.FRONT, "P button"); return; }
+        try { startActivity(MainActivity.showCameraIntent(this, CameraIndex.FRONT.getVideoIndex())); }
+        catch (RuntimeException error) { Log.w(TAG, "P button", error); }
+    }
+
     private com.drivehub.kamera.dashcam.StatusIconOverlay recordingDot;
     // Lives here and not in the recorder: the dot also has to say that nothing is recorded.
     private final SharedPreferences.OnSharedPreferenceChangeListener dotListener = (prefs, key) -> {
@@ -853,6 +880,7 @@ public class SignalService extends Service {
                     lastOemGearSampleMs = sampledAt;
                     mainHandler.post(() -> { if (oemLifecycleMonitoring&&token==oemMonitorGeneration) onGearStateSample(rawGear); });
                 }
+                if (sampledAt - lastParkMs >= 300) { lastParkMs = sampledAt; mainHandler.post(() -> updateParkButton(gear, speedKmh)); }
                 if (sampledAt - lastTraceMs >= 500) { lastTraceMs = sampledAt; traceCar(rawGear, speedKmh); }
                 String state = SystemPropertiesHelper.getString(OEM_LIFECYCLE_PROP);
                 if (!state.equals(lastOemLifecycle)) {
@@ -865,7 +893,7 @@ public class SignalService extends Service {
         });
     }
 
-    private long lastTraceMs; // Monitor thread only.
+    private long lastTraceMs, lastParkMs; // Monitor thread only.
     private String lastTrace = "";
     /** For the journal: which screen came up at which gear and indicator, and who had the cameras. */
     private void traceCar(int rawGear, float speedKmh) {
@@ -1635,6 +1663,7 @@ public class SignalService extends Service {
     public void onDestroy() {
         super.onDestroy();
         UiPrefs.getPrefs(this).unregisterOnSharedPreferenceChangeListener(dotListener);
+        if (parkSign != null) { parkSign.hide(); parkSign = null; }
         if (recordingDot != null) recordingDot.hide();
         stopAhead();
         mainHandler.removeCallbacks(usbCheck);
