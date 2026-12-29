@@ -528,6 +528,11 @@ public class SignalService extends Service {
         sInstance = this;
         mainHandler.postDelayed(usbCheck, 20_000);
         parkSign = new com.drivehub.kamera.park.ParkButtonOverlay(this, this::onParkButton);
+        whereParked = new WhereParked(this);
+        goingOff = new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { if (whereParked != null) whereParked.leaving(); } };
+        android.content.IntentFilter off = new android.content.IntentFilter(Intent.ACTION_SHUTDOWN);
+        off.addAction(Intent.ACTION_SCREEN_OFF);
+        androidx.core.content.ContextCompat.registerReceiver(this, goingOff, off, androidx.core.content.ContextCompat.RECEIVER_EXPORTED);
         recordingDot = new com.drivehub.kamera.dashcam.StatusIconOverlay(this);
         UiPrefs.getPrefs(this).registerOnSharedPreferenceChangeListener(dotListener);
         updateRecordingDot();
@@ -777,7 +782,10 @@ public class SignalService extends Service {
     private static volatile int parkWanted;
     /** Asked once by the camera screen: 0 nothing, 1 look for a space, 2 get out of this one. */
     public static int takePark() { int was = parkWanted; parkWanted = 0; return was; }
+    private WhereParked whereParked;
+    private android.content.BroadcastReceiver goingOff;
     private void updateParkButton(int gear, float kmh) {
+        if (whereParked != null) whereParked.sample(tuned(UiPrefs.getPrefs(this), com.drivehub.kamera.mosaic.Opt.WHERE) == 1, gear, kmh);
         if (parkSign == null) return;
         SharedPreferences prefs = UiPrefs.getPrefs(this);
         int below = tuned(prefs, com.drivehub.kamera.mosaic.Opt.P_KMH);
@@ -1703,6 +1711,8 @@ public class SignalService extends Service {
         mainHandler.removeCallbacks(laneChangeSpeedRunnable);
         mainHandler.removeCallbacks(oemOverlayRestoreRunnable);
         cancelParkingAutomation("service stopped");
+        if (goingOff != null) { unregisterReceiver(goingOff); goingOff = null; }
+        if (whereParked != null) { whereParked.close(); whereParked = null; }
         parkingSnapshot.close();
         parkClose.reset();
         oemOverlayRecovery.cancel();

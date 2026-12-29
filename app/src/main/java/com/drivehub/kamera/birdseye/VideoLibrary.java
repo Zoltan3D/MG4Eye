@@ -23,6 +23,8 @@ final class VideoLibrary {
         final long at;
         final boolean saved, locked;
         final File[] files;
+        /** 0 recording, 1 film, 2 picture. */
+        int sort;
         /** Of a saved clip; null for the loop. */
         File folder() { return saved ? new File(id) : null; }
         Film(String id, long at, boolean saved, String photo, List<File> files) { this.id = id; this.at = at; this.saved = saved; this.photo = photo; this.files = files.toArray(new File[0]); locked = ClipKeeper.locked(folder(), this.files); }
@@ -62,6 +64,31 @@ final class VideoLibrary {
     private static Film drive(List<File> files) { return new Film(files.get(0).getAbsolutePath(), start(files.get(0)), false, "video:" + files.get(0).getAbsolutePath(), files); }
     private static String picture(File dir, File video) { File p = new File(dir, "photo_avant.jpg"); return p.isFile() ? p.getAbsolutePath() : "video:" + video.getAbsolutePath(); }
 
+    /** Films and pictures, newest first. */
+    static List<Film> album(Context context) {
+        List<Film> out = new ArrayList<>();
+        File dir = Album.folder(context);
+        File[] all = dir == null ? null : dir.listFiles((d, n) -> n.endsWith(".mp4") || n.endsWith(".jpg"));
+        if (all == null) return out;
+        Arrays.sort(all, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        for (File f : all) {
+            if (out.size() >= 200) break;
+            boolean film = f.getName().endsWith(".mp4");
+            Film entry = new Film(f.getAbsolutePath(), f.lastModified(), false, (film ? "film:" : "") + f.getAbsolutePath(), java.util.Collections.singletonList(f));
+            entry.sort = film ? 1 : 2;
+            out.add(entry);
+        }
+        return out;
+    }
+    /** Speed and steering while this clip was filmed, or null. */
+    static com.drivehub.kamera.fun.DriveTrace trace(Context context, File clip) {
+        File root = DashcamStorageManager.readableRecordsDirectory(context);
+        if (root == null) return null;
+        File text = new File(new File(root, com.drivehub.kamera.log.DriveLogger.TRACES), clip.getName().replaceFirst("(_[FRXY])?\\.mp4$", ".txt"));
+        try { return text.isFile() ? com.drivehub.kamera.fun.DriveTrace.parse(new String(java.nio.file.Files.readAllBytes(text.toPath()), java.nio.charset.StandardCharsets.US_ASCII)) : null; }
+        catch (java.io.IOException | RuntimeException damaged) { return null; }
+    }
+
     /** Surveillance clips from the beginning of this report. */
     static Film absence(File folder, long from, long to) {
         if (folder == null) return null;
@@ -90,20 +117,23 @@ final class VideoLibrary {
         finally { try { r.release(); } catch (Exception ignored) { } }
     }
     static VideosPanel.Clip card(Film f) {
+        if (f.sort > 0) return new VideosPanel.Clip(f.id, f.at, f.sort == 1 ? (int) Math.max(1, Math.round(seconds(f.files[0]))) : 0, false, false, f.photo, f.sort);
         int seconds = (int) Math.max(1, (f.files[f.files.length - 1].lastModified() - start(f.files[0])) / 1000);
         return new VideosPanel.Clip(f.id, f.at, seconds, f.saved, f.locked, f.photo);
     }
     /** A stored picture, or the front camera out of a recording. */
     static Bitmap picture(String name, File folder) {
-        if (!name.startsWith("video:")) {
+        boolean film = name.startsWith("film:");
+        if (!film && !name.startsWith("video:")) {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inSampleSize = 2;
             return BitmapFactory.decodeFile(name.startsWith("/") ? name : new File(folder, name).getAbsolutePath(), o);
         }
         MediaMetadataRetriever r = new MediaMetadataRetriever();
         try {
-            r.setDataSource(name.substring(6));
+            r.setDataSource(name.substring(film ? 5 : 6));
             Bitmap whole = r.getFrameAtTime(1_000_000);
+            if (whole != null && film) return Bitmap.createScaledBitmap(whole, 480, 270, true);
             if (whole == null || whole.getWidth() < 1440) return whole;
             return Bitmap.createScaledBitmap(Bitmap.createBitmap(whole, 0, 0, 720, 480), 360, 240, true);
         } catch (RuntimeException broken) { return null; }

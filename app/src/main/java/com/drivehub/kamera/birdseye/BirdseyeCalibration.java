@@ -104,6 +104,31 @@ public final class BirdseyeCalibration {
         } catch (NoSuchAlgorithmException e) { throw new AssertionError(e); }
     }
 
+    /**
+     * The same cameras in the same places, each turned a little: the ground picture moves right and back by these angles
+     * and turns clockwise. The source bytes stay those of the car.
+     */
+    public BirdseyeCalibration turned(com.drivehub.kamera.mosaic.Alignment by) {
+        if (by.none()) return this;
+        Camera[] next = new Camera[4];
+        for (int i = 0; i < 4; i++) {
+            Camera a = cameras[i], c = new Camera();
+            c.fx = a.fx; c.fy = a.fy; c.cx = a.cx; c.cy = a.cy;
+            System.arraycopy(a.k, 0, c.k, 0, 4); System.arraycopy(a.center, 0, c.center, 0, 3);
+            double[][] turn = product(rotation(0, 0, by.radians(i, 2)), product(rotation(0, by.radians(i, 0), 0), rotation(-by.radians(i, 1), 0, 0)));
+            c.r = new double[3][3];
+            for (int row = 0; row < 3; row++) for (int col = 0; col < 3; col++) for (int k = 0; k < 3; k++) c.r[row][col] += a.r[row][k] * turn[col][k];
+            for (int row = 0; row < 3; row++) for (int axis = 0; axis < 3; axis++) c.t[row] -= c.r[row][axis] * c.center[axis];
+            next[i] = c;
+        }
+        return new BirdseyeCalibration(next, header, sha256 + ":" + by.format(), raw);
+    }
+    private static double[][] product(double[][] a, double[][] b) {
+        double[][] out = new double[3][3];
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) out[i][j] += a[i][k] * b[k][j];
+        return out;
+    }
+
     /** The validated 520 source bytes, e.g. to keep a last-known-good copy. */
     public byte[] bytes() { return raw.clone(); }
 

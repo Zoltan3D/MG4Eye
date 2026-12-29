@@ -61,6 +61,14 @@ final class MosaicShaders {
     static final String SKY_FRAGMENT = BowlShaders.PRECISION
             + "uniform vec3 uFog,uTop;varying float h;void main(){gl_FragColor=vec4(mix(uFog,uTop,smoothstep(0.55,1.0,h)),1.0);}";
 
+    /** Darkness with a few stars, for the little planet. */
+    static final String SPACE_VERTEX = "attribute vec2 aPos;uniform vec2 uAt;varying vec2 p;void main(){p=vec2(aPos.x*uAt.x+uAt.y,aPos.y);gl_Position=vec4(aPos,0.0,1.0);}";
+    static final String SPACE_FRAGMENT = BowlShaders.PRECISION
+            + "varying vec2 p;float n(vec2 q){q=fract(q*vec2(0.1031,0.1130));q+=dot(q,q.yx+33.33);return fract((q.x+q.y)*q.y);}"
+            + "void main(){vec2 g=p*22.0,i=floor(g);float a=n(i+7.0),b=n(i+51.0),s=step(0.80,n(i+113.0));"
+            + "float d=length(fract(g)-vec2(0.2+0.6*a,0.2+0.6*b));float l=s*(0.25+0.75*b)*smoothstep(0.03+0.05*a,0.0,d);"
+            + "gl_FragColor=vec4(vec3(0.027,0.035,0.055)*(1.15-0.25*p.y)+vec3(l),1.0);}";
+
     static final String CAR_VERTEX =
             "uniform mat4 uMvp;uniform vec3 uCenter,uPivot;uniform vec4 uTurn;attribute vec3 aPos,aNormal;attribute vec2 aUv;"
             + "varying vec2 uv;varying vec3 n,world;"

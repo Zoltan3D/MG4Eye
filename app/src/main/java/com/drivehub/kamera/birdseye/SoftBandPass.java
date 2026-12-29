@@ -14,12 +14,12 @@ final class SoftBandPass {
     private final int program = GlPrograms.link(
             "uniform mat4 uMvp;attribute vec4 aBand;attribute vec2 aSize;varying vec2 p,size;"
             + "void main(){p=aBand.zw;size=aSize;gl_Position=uMvp*vec4(aBand.xy,-4.0,1.0);}",
-            BowlShaders.PRECISION + "uniform vec4 uColor;uniform float uSoft;varying vec2 p,size;"
+            BowlShaders.PRECISION + "uniform vec4 uColor;uniform float uSoft,uGlow;varying vec2 p,size;"
             // Millimetres divided by 100 stay inside mediump range.
             + "void main(){vec2 q=vec2(abs(p.x),p.y);float along=min(p.y,size.x-p.y),half_=size.y;"
             + "vec2 e=vec2(q.x,max(0.0,half_-along));float d=length(e);"
             + "float a=1.0-smoothstep(half_-uSoft,half_,d);float glow=1.0-smoothstep(half_*0.2,half_,d);"
-            + "gl_FragColor=vec4(uColor.rgb+vec3(0.16)*glow,uColor.a*a);}");
+            + "gl_FragColor=vec4(uColor.rgb+vec3(uGlow)*glow,uColor.a*a);}");
     private final FloatBuffer data = ByteBuffer.allocateDirect(MAX_POINTS * 2 * 6 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
 
     static int soften(int argb) {
@@ -29,10 +29,13 @@ final class SoftBandPass {
         return argb;
     }
 
+    /** Marks on the ground instead of light. */
+    void beginDark(float[] mvp) { begin(mvp); GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uGlow"), 0); }
     void begin(float[] mvp) {
         GLES20.glUseProgram(program);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uMvp"), 1, false, mvp, 0);
+        GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uGlow"), 0.16f);
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA, GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
     }

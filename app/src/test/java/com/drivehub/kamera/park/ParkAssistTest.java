@@ -291,4 +291,17 @@ public class ParkAssistTest {
         assertTrue(a.spot().side < 0);
         assertTrue(a.following());
     }
+
+    @Test public void flapComesNextToTheCharger() {
+        ParkAssist a = new ParkAssist(1 / 5.3);
+        a.begin(false, true);
+        double before = a.goalOutline()[1];
+        a.setPost(new double[]{-1.2, -1.4});
+        assertTrue("stops further out", Math.abs(a.goalOutline()[1] - before) > 0.4);
+        assertTrue("cable " + a.cable(), a.cable() < 0.6);
+        double[] line = a.chargeLine();
+        a.postAt(line[2], line[3]);
+        assertEquals(-1.2, a.post()[0], 0.01); assertEquals(-1.4, a.post()[1], 0.01);
+        a.setPost(null); assertEquals(before, a.goalOutline()[1], 1e-9);
+    }
 }

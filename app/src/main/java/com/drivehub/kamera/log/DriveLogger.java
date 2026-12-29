@@ -50,6 +50,24 @@ public final class DriveLogger {
         } catch (SecurityException | IllegalArgumentException denied) { latitude = longitude = Double.NaN; }
     }
 
+    /** Folder beside the clips with one small text per clip: speed and steering for the replay. */
+    public static final String TRACES = "traces";
+    private static final int MOST_TRACES = 700;
+    public static void trace(File records, String base, long from, long to) {
+        DriveLog.Sample[] all;
+        synchronized (LOG) { all = LOG.since(from - 500); }
+        if (all.length < 2) return;
+        File folder = new File(records, TRACES);
+        try {
+            if (!folder.isDirectory() && !folder.mkdirs()) return;
+            Files.write(new File(folder, base + ".txt").toPath(), com.drivehub.kamera.fun.DriveTrace.format(all).getBytes(StandardCharsets.US_ASCII));
+            String[] old = folder.list();
+            if (old == null || old.length <= MOST_TRACES) return;
+            java.util.Arrays.sort(old);
+            for (int i = 0; i < old.length - MOST_TRACES; i++) new File(folder, old[i]).delete();
+        } catch (IOException | RuntimeException full) { Log.w("DriveLogger", "No trace", full); }
+    }
+
     /** Called when a clip is being saved into this folder. */
     public static void save(Context context, File folder) {
         long event = System.currentTimeMillis();

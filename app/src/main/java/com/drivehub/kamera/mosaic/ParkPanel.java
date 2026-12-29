@@ -82,21 +82,40 @@ public final class ParkPanel {
         return !a.guiding() && in(button(2, width, height, rail, s), x, y) ? MosaicChrome.Action.PARK_GO : MosaicChrome.Action.NONE;
     }
 
+    /** A tap on the ground while a charger is meant: millimetres forward and right of the rear axle; null anywhere else. */
+    int[] post(MosaicState m, int[] c, float x, float y) {
+        if (!m.charging || m.way != null || m.park.phase() != Phase.PLACE && !m.park.guiding() || !in(new float[]{c[0], c[1], c[2], c[3]}, x, y)) return null;
+        return new int[]{(int) Math.round((AXLE_BEHIND_MIDDLE - SHIFT_MM / 1000 - (y - c[1] - c[3] / 2f) / scale(c)) * 1000), (int) Math.round((x - c[0] - c[2] / 2f) / scale(c) * 1000)};
+    }
+    /** The post, the flap of the parked car and the cable between them. */
+    private static void charger(Painter p, ParkAssist a, int[] c, float s) {
+        double[] line = a.chargeLine();
+        if (line == null) return;
+        float[] at = screen(c, line);
+        int color = a.cable() < 2.5 ? MosaicChrome.accent() : MosaicChrome.AMBER;
+        if (within(c, at, 0) && within(c, at, 2)) p.polyline(at, false, 5 * s, color);
+        if (within(c, at, 0)) p.circle(at[0], at[1], 8 * s, 0xFFFFFFFF);
+        if (!within(c, at, 2)) return;
+        p.circle(at[2], at[3], 22 * s, 0xFF0C0F13); p.ring(at[2], at[3], 21 * s, 4 * s, color);
+        p.fillPolygon(new float[]{at[2] + 3 * s, at[3] - 13 * s, at[2] - 9 * s, at[3] + 3 * s, at[2] - 1 * s, at[3] + 3 * s, at[2] - 3 * s, at[3] + 13 * s, at[2] + 9 * s, at[3] - 3 * s, at[2] + 1 * s, at[3] - 3 * s}, 0xFFFFFFFF);
+    }
+
     // ---- drawing ----
     void draw(Painter p, MosaicState m, int[] top, int width, int height, float rail, float s) {
         if (m.way != null) { way(p, m, top, width, height, rail, s); return; }
         ParkAssist a = m.park;
         boolean fr = m.french, placing = a.phase() == Phase.PLACE, good = a.problem() == ParkAssist.Problem.NONE;
         int color = placing && a.following() ? MosaicChrome.TEXT : !placing || good ? MosaicChrome.GREEN : MosaicChrome.AMBER;
-        if (a.phase() != Phase.LOST) space(p, a, top, color, placing, s);
+        if (a.phase() != Phase.LOST) { space(p, a, top, color, placing, s); if (m.charging) charger(p, a, top, s); }
         float[] r = panel(width, height, rail, s);
         p.fillRound(r[0], r[1], r[2], r[3], 20 * s, 0xFF12161C);
         float x = r[0] + 28 * s, y = r[1];
         if (placing) {
             p.text(a.spot().leaving ? fr ? "Vérifie les deux bouts du cadre" : "Check both ends of the frame" : a.following() ? fr ? "Avance, le cadre te suit" : "Drive on, the frame comes along" : a.caught() ? fr ? "Place vue : arrête-toi" : "Space seen: stop here" : good ? fr ? "Passe en marche arrière" : "Select reverse" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
             p.circle(x + 9 * s, y + 104 * s, 9 * s, color);
-            p.text((a.following() ? fr ? "Arrête-toi quand il est sur la place" : "Stop when it lies on the space" : verdict(a, fr) + (m.onLines ? fr ? " · calé sur les lignes" : " · on the lines" : good && !a.spot().leaving ? fr ? " · glisse-le si besoin" : " · drag it if needed" : "")), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
-            key(p, button(0, width, height, rail, s), a.spot().leaving ? fr ? "Sortir" : "Get out" : a.spot().parallel ? fr ? "Créneau" : "Kerb" : fr ? "Bataille" : "Bay", false, true, s);
+            String cable = (fr ? "Câble : " : "Cable: ") + metres(a.cable(), fr) + (fr ? " · touche la borne pour la placer" : " · tap the charger to place it");
+            p.text(m.charging && good ? cable : (a.following() ? fr ? "Arrête-toi quand il est sur la place" : "Stop when it lies on the space" : verdict(a, fr) + (m.onLines ? fr ? " · calé sur les lignes" : " · on the lines" : good && !a.spot().leaving ? fr ? " · glisse-le si besoin" : " · drag it if needed" : "")), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
+            key(p, button(0, width, height, rail, s), a.spot().leaving ? fr ? "Sortir" : "Get out" : m.charging ? fr ? "Borne" : "Charger" : a.spot().parallel ? fr ? "Créneau" : "Kerb" : fr ? "Bataille" : "Bay", false, true, s);
             key(p, button(1, width, height, rail, s), a.spot().right ? fr ? "À droite" : "Right" : fr ? "À gauche" : "Left", false, true, s);
             key(p, button(2, width, height, rail, s), fr ? "C’est parti" : "Start", true, good, s);
             return;
@@ -104,7 +123,7 @@ public final class ParkPanel {
         if (a.phase() == Phase.LOST || a.phase() == Phase.DONE || a.phase() == Phase.FREE) {
             boolean done = a.phase() != Phase.LOST, free = a.phase() == Phase.FREE;
             p.text(free ? fr ? "Tu peux y aller" : "You are out" : done ? fr ? "C’est garé" : "Parked" : fr ? "Aide arrêtée" : "Help stopped", x, y + 56 * s, 46 * s, true, Painter.LEFT, done ? MosaicChrome.GREEN : MosaicChrome.AMBER);
-            p.text(free ? fr ? "Angle mort, puis redresse dans ta voie." : "Check your blind spot, then straighten up." : done ? fr ? "Vérifie les distances, puis mets-toi en P." : "Check the distances, then select P."
+            p.text(free ? fr ? "Angle mort, puis redresse dans ta voie." : "Check your blind spot, then straighten up." : done ? m.charging ? fr ? "La trappe est à l’arrière gauche. Câble : " + metres(a.cable(), true) : "The flap is at the rear left. Cable: " + metres(a.cable(), false) : fr ? "Vérifie les distances, puis mets-toi en P." : "Check the distances, then select P."
                     : fr ? "Trop vite, ou position perdue. Continue à la caméra." : "Too fast, or position lost. Go on with the camera.", x, y + 118 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
             key(p, button(2, width, height, rail, s), fr ? "Recommencer" : "Start again", false, true, s);
             return;

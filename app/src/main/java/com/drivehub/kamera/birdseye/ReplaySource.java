@@ -133,11 +133,18 @@ final class ReplaySource implements MosaicRenderer.Frames {
 
     private final byte[] y = new byte[720], u = new byte[1440], v = new byte[1440];
     private void show(Image image) {
+        int back = 1 - front;
+        split(image, picture[back], y, u, v);
+        synchronized (picture) { front = back; }
+        stampUs = clockUs();
+    }
+    /** Takes the four cameras out of one recorded picture. */
+    static void split(Image image, byte[][] into, byte[] y, byte[] u, byte[] v) {
         Image.Plane[] p = image.getPlanes();
         ByteBuffer by = p[0].getBuffer(), bu = p[1].getBuffer(), bv = p[2].getBuffer();
-        int back = 1 - front, sy = p[0].getRowStride(), su = p[1].getRowStride(), step = p[1].getPixelStride();
+        int sy = p[0].getRowStride(), su = p[1].getRowStride(), step = p[1].getPixelStride();
         for (int k = 0; k < 4; k++) {
-            byte[] out = picture[back][k];
+            byte[] out = into[k];
             for (int row = 0; row < 480; row++) {
                 int line = CELL[k][1] + row, x = CELL[k][0], o = row * 1440;
                 by.position(line * sy + x); by.get(y, 0, 720);
@@ -149,7 +156,5 @@ final class ReplaySource implements MosaicRenderer.Frames {
                 for (int i = 0, c = 0; i < 720; i += 2, c += step) { out[o++] = u[c]; out[o++] = y[i]; out[o++] = v[c]; out[o++] = y[i + 1]; }
             }
         }
-        synchronized (picture) { front = back; }
-        stampUs = clockUs();
     }
 }

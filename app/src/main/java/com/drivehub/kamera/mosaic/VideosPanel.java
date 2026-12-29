@@ -10,11 +10,15 @@ public final class VideosPanel {
         public final long at;
         public final int seconds;
         public final boolean saved, locked;
-        public Clip(String id, long at, int seconds, boolean saved, boolean locked, String photo) { this.id = id; this.at = at; this.seconds = seconds; this.saved = saved; this.locked = locked; this.photo = photo; }
+        /** 0 a recording, 1 a film made from one, 2 a picture. */
+        public final int sort;
+        public Clip(String id, long at, int seconds, boolean saved, boolean locked, String photo) { this(id, at, seconds, saved, locked, photo, 0); }
+        public Clip(String id, long at, int seconds, boolean saved, boolean locked, String photo, int sort) { this.id = id; this.at = at; this.seconds = seconds; this.saved = saved; this.locked = locked; this.photo = photo; this.sort = sort; }
     }
     static final int PER_PAGE = 8;
 
-    private static float[] tab(int i, int width, float s) { return new float[]{width - (3 - i) * 206 * s - 8 * s, 14 * s, 198 * s, 60 * s}; }
+    private static float[] tab(int i, int width, float s) { return new float[]{width - (TABS - i) * 176 * s - 8 * s, 14 * s, 168 * s, 60 * s}; }
+    static final int TABS = 4;
     /** A handful of pictures gets the whole height. */
     private static float[] card(MosaicState m, int i, int width, int height, float rail, float s) {
         if (entries(m) - m.page * PER_PAGE <= 4) {
@@ -30,13 +34,13 @@ public final class VideosPanel {
     static int pages(MosaicState m) { return Math.max(1, (entries(m) + PER_PAGE - 1) / PER_PAGE); }
 
     MosaicChrome.Hit hit(MosaicState m, int width, int height, float rail, float s, float x, float y) {
-        if (m.picking) for (int i = 0; i < 3; i++) if (in(below(i, width, height, rail, s), x, y)) return new MosaicChrome.Hit(PICKED[i], -1);
-        for (int i = 0; i < 3; i++) if (in(tab(i, width, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TAB, i);
+        if (m.picking) for (int i = 0; i < 3; i++) if (!(i == 1 && m.tab == 3) && in(below(i, width, height, rail, s), x, y)) return new MosaicChrome.Hit(PICKED[i], -1);
+        for (int i = 0; i < TABS; i++) if (in(tab(i, width, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TAB, i);
         if (pages(m) > 1) for (int i = 0; i < 2; i++) if (in(next(i, width, height, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.PAGE, i == 0 ? -1 : 1);
         for (int i = 0; i < PER_PAGE; i++) if (m.page * PER_PAGE + i < entries(m) && in(card(m, i, width, floor(m, height, s), rail, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.CARD, m.page * PER_PAGE + i);
         return new MosaicChrome.Hit(MosaicChrome.Action.NONE, -1);
     }
-    private static float[] next(int i, int width, int height, float s) { return new float[]{width - 3 * 206 * s - (2 - i) * 78 * s - 24 * s, 14 * s, 68 * s, 60 * s}; }
+    private static float[] next(int i, int width, int height, float s) { return new float[]{width - TABS * 176 * s - (2 - i) * 78 * s - 24 * s, 14 * s, 68 * s, 60 * s}; }
 
     private static final MosaicChrome.Action[] PICKED = {MosaicChrome.Action.PICK_ALL, MosaicChrome.Action.CLIP_LOCK, MosaicChrome.Action.CLIP_DELETE};
     /** While choosing, the cards make room for the buttons. */
@@ -52,9 +56,9 @@ public final class VideosPanel {
         AbsenceReport a = m.absence;
         p.text(m.tab == 0 ? fr ? "Pendant ton absence" : "While you were away" : fr ? "Dashcam : tes vidéos" : "Dashcam: your videos", rail + 16 * s, 32 * s, 32 * s, true, Painter.LEFT, MosaicChrome.TEXT);
         p.text(m.tab == 0 ? a == null ? fr ? "Pas encore de surveillance enregistrée" : "No surveillance yet" : summary(m, a, fr)
-                : m.picking ? fr ? "Touche les vidéos à choisir" : "Tap the videos to choose" : m.tab == 1 ? fr ? "Trajets et séquences gardées" : "Drives and kept clips" : fr ? "Toutes les séquences, une par une" : "Every clip, one by one", rail + 16 * s, 66 * s, 20 * s, false, Painter.LEFT, MosaicChrome.MUTED);
-        String[] names = fr ? new String[]{"Absence", "Trajets", "Séquences"} : new String[]{"Away", "Drives", "Clips"};
-        for (int i = 0; i < 3; i++) {
+                : m.picking ? fr ? "Touche les vidéos à choisir" : "Tap the videos to choose" : m.tab == 1 ? fr ? "Trajets et séquences gardées" : "Drives and kept clips" : m.tab == 3 ? fr ? "Tes films, planètes et photos de parking" : "Your films, planets and car park pictures" : fr ? "Toutes les séquences, une par une" : "Every clip, one by one", rail + 16 * s, 66 * s, 20 * s, false, Painter.LEFT, MosaicChrome.MUTED);
+        String[] names = fr ? new String[]{"Absence", "Trajets", "Séquences", "Album"} : new String[]{"Away", "Drives", "Clips", "Album"};
+        for (int i = 0; i < TABS; i++) {
             float[] r = tab(i, width, s);
             p.fillRound(r[0], r[1], r[2], r[3], 20 * s, m.tab == i ? MosaicChrome.accent() : MosaicChrome.KEY);
             p.text(names[i], r[0] + r[2] / 2, r[1] + r[3] / 2, 24 * s, true, Painter.CENTER, m.tab == i ? 0xFF0A1420 : MosaicChrome.TEXT);
@@ -82,6 +86,8 @@ public final class VideosPanel {
             String[] words = {chosen == n ? fr ? "Rien" : "None" : fr ? "Tout" : "All", (allLocked(m) ? fr ? "Déverrouiller" : "Unlock" : fr ? "Verrouiller" : "Lock") + (chosen > 0 ? " (" + chosen + ")" : ""),
                     m.sure ? fr ? "Sûr ? Touche encore" : "Sure? Tap again" : (fr ? "Supprimer" : "Delete") + (chosen > 0 ? " (" + chosen + ")" : "")};
             for (int i = 0; i < 3; i++) {
+                // Nothing in the album goes by itself: no lock needed.
+                if (i == 1 && m.tab == 3) continue;
                 float[] r = below(i, width, height, rail, s);
                 boolean on = i == 0 || chosen > 0, hot = i == 2 && m.sure;
                 p.fillRound(r[0], r[1], r[2], r[3], 20 * s, hot ? MosaicChrome.RED : MosaicChrome.KEY);
@@ -92,7 +98,7 @@ public final class VideosPanel {
             p.text(fr ? "Alertes sur ton téléphone : installe l’app gratuite ntfy et abonne-toi à" : "Alerts on your phone: install the free ntfy app and subscribe to", rail + 16 * s, height - 66 * s, 22 * s, false, Painter.LEFT, MosaicChrome.MUTED);
             p.text(m.phone, rail + 16 * s, height - 32 * s, 28 * s, true, Painter.LEFT, MosaicChrome.accent());
         }
-        if (n == 0) p.text(m.tab == 0 ? fr ? "Rien à regarder" : "Nothing to see" : fr ? "Aucune vidéo pour l’instant" : "No videos yet", rail + (width - rail) / 2, height / 2f, 28 * s, true, Painter.CENTER, MosaicChrome.MUTED);
+        if (n == 0) p.text(m.tab == 0 ? fr ? "Rien à regarder" : "Nothing to see" : fr ? m.tab == 3 ? "Ouvre un trajet et touche « Faire un film »" : "Aucune vidéo pour l’instant" : m.tab == 3 ? "Open a drive and tap “Make a film”" : "No videos yet", rail + (width - rail) / 2, height / 2f, 28 * s, true, Painter.CENTER, MosaicChrome.MUTED);
     }
 
     static String summary(MosaicState m, AbsenceReport a, boolean fr) {
@@ -126,6 +132,7 @@ String out = k > 0 ? plural(k, fr ? "choc" : "knock") : "";
         if (on) p.polyline(new float[]{x - 10 * s, y, x - 3 * s, y + 8 * s, x + 11 * s, y - 8 * s}, false, 5 * s, 0xFF0A1420);
     }
     private static void clip(Painter p, MosaicState m, Clip c, float[] r, float s) {
+        if (c.sort > 0) { card(p, m, c.photo, c.sort == 1 ? "Film" : "Photo", time(m, c.at) + (c.sort == 1 ? " · " + length(c.seconds, m.french) : ""), MosaicChrome.accent(), false, r, s); return; }
         card(p, m, c.photo, c.saved ? m.french ? "Gardée" : "Kept" : m.tab == 2 ? m.french ? "Séquence" : "Clip" : m.french ? "Trajet" : "Drive", time(m, c.at) + " · " + length(c.seconds, m.french), c.saved ? MosaicChrome.accent() : 0xFF6B7A8A, c.saved, r, s);
         if (c.locked) MosaicChrome.padlock(p, r[0] + r[2] - 30 * s, r[1] + r[3] - 40 * s, 1.1f * s, MosaicChrome.TEXT, true);
     }
@@ -148,7 +155,7 @@ String out = k > 0 ? plural(k, fr ? "choc" : "knock") : "";
         int w = (width - left - gap) / 2, q = (h - gap) / 2;
         return new int[][]{{left, 0, w, q}, {left + w + gap, 0, w, q}, {left, q + gap, w, q}, {left + w + gap, q + gap, w, q}};
     }
-    static TileKind kind(MosaicState m, int cell) { return !m.replayFlat ? TileKind.ORBIT : cell == 0 ? TileKind.FRONT : cell == 1 ? TileKind.REAR : cell == 2 ? TileKind.LEFT : TileKind.RIGHT; }
+    static TileKind kind(MosaicState m, int cell) { return !m.replayFlat ? m.look == 1 ? TileKind.TOP : m.look == 2 ? TileKind.PLANET : m.look == 3 ? TileKind.GAME : TileKind.ORBIT : cell == 0 ? TileKind.FRONT : cell == 1 ? TileKind.REAR : cell == 2 ? TileKind.LEFT : TileKind.RIGHT; }
     private static float[] key(int i, int width, int height, float rail, float s) { return new float[]{rail + 12 * s + i * 92 * s, height - bar(s) + 12 * s, 84 * s, 80 * s}; }
     private static float[] track(int width, int height, float rail, float s) { float x = rail + 12 * s + 3 * 92 * s + 96 * s; return new float[]{x, height - bar(s) / 2 - 8 * s, width - x - 112 * s, 16 * s}; }
 

@@ -1300,6 +1300,7 @@ public class RecordingService extends Service {
             persistEventStateLocked();
         }
         enqueueEventCopyJobs(copyJobs);
+        if (!surveillanceOwnsRecorder) com.drivehub.kamera.log.DriveLogger.trace(baseDir, baseName, startMs, endMs);
     }
 
     private boolean startFutureOnlyEventSession() {

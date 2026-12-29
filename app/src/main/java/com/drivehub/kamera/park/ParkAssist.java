@@ -54,6 +54,34 @@ public final class ParkAssist {
         lock = maxCurvature;
     }
 
+    // ---- charging ----
+    /** Flap of the MG4: on the left, above and just behind the rear wheel. From the middle of the car, forward and right. */
+    public static final double PORT_ALONG = -1.72, PORT_ACROSS = -0.88;
+    /** The post, seen from the middle of the space: towards the nose of the parked car and to its right. Null: any space. */
+    private double[] post;
+    public double[] post() { return post == null ? null : post.clone(); }
+    public void setPost(double[] at) { post = at == null ? null : at.clone(); if (phase == Phase.PLACE) check(); }
+    /** Where the driver tapped, metres forward and right of the present rear axle. */
+    public void postAt(double forward, double side) {
+        ParkSpot s = spot();
+        double c = Math.cos(s.heading()), n = Math.sin(s.heading()), dx = forward - s.forward, dy = side - s.side;
+        setPost(new double[]{Math.max(-6, Math.min(6, dx * c + dy * n)), Math.max(-5, Math.min(5, -dx * n + dy * c))});
+    }
+    /** How far the parked car stands from its usual place, to bring the flap next to the post. */
+    private double shift() {
+        if (post == null || spot.leaving) return 0;
+        double want = post[0] - PORT_ALONG - usual(), free = Math.max(0, (spot.length - LENGTH) / 2 - 0.3);
+        return spot.parallel ? Math.max(-free, Math.min(free, want)) : Math.max(-0.12, Math.min(0.7, want));
+    }
+    /** Metres from the flap to the post once parked. */
+    public double cable() { return post == null ? 0 : Math.hypot(post[0] - goalOffset() - PORT_ALONG, post[1] - PORT_ACROSS); }
+    /** Flap and post as they lie now: forward, right, twice. */
+    public double[] chargeLine() { return post == null ? null : fromCar(points(goalOffset() + PORT_ALONG, PORT_ACROSS, post[0], post[1])); }
+    private double[] points(double a, double b, double c, double d) {
+        double k = Math.cos(spot.heading()), n = Math.sin(spot.heading());
+        return new double[]{spot.forward + a * k - b * n, spot.side + a * n + b * k, spot.forward + c * k - d * n, spot.side + c * n + d * k};
+    }
+
     // ---- driver ----
     public void begin(boolean parallel, boolean right) { x = y = heading = 0; phase = Phase.PLACE; spot = home = ParkSpot.suggest(parallel, right); following = true; caught = false; check(); }
 
@@ -232,7 +260,8 @@ public final class ParkAssist {
     public double[] goalOutline() { return fromCar(rectangle(goalOffset(), 0, LENGTH, 2 * HALF_WIDTH)); }
 
     // ---- frames ----
-    private double goalOffset() { return spot.parallel ? 0 : REAR_GAP - (spot.length - LENGTH) / 2; }
+    private double usual() { return spot.parallel ? 0 : REAR_GAP - (spot.length - LENGTH) / 2; }
+    private double goalOffset() { return usual() + shift(); }
     /** Rectangle around a point given along and across the space, in the placing frame. */
     private double[] rectangle(double along, double across, double length, double width) {
         double[] out = new double[8];
@@ -490,7 +519,7 @@ public final class ParkAssist {
 
     private boolean hits(double u, double v, double a, double gap) {
         // Neighbours: in front of and behind a kerb space, or on both sides of a bay.
-        double rearEnd = -AXLE_TO_REAR - REAR_GAP, frontEnd = rearEnd + spot.length, c = Math.cos(a), s = Math.sin(a);
+        double rearEnd = -AXLE_TO_REAR - REAR_GAP - (spot.parallel ? 0 : shift()), frontEnd = rearEnd + spot.length, c = Math.cos(a), s = Math.sin(a);
         for (int i = 0; i <= 20; i++) for (int side = -1; side <= 1; side += 2) {
             double l = -AXLE_TO_REAR + LENGTH * i / 20, w = side * HALF_WIDTH, pu = u + l * c - w * s, pv = v + l * s + w * c;
             if (spot.parallel) {
@@ -624,7 +653,7 @@ public final class ParkAssist {
                     break;
                 case FINISH: {
                     // Centre between both cars at the kerb; to the back of a bay.
-                    double metres = (spot.parallel ? spot.length / 2 - REAR_GAP - LENGTH / 2 : 0) - q[0];
+                    double metres = (spot.parallel ? spot.length / 2 - REAR_GAP - LENGTH / 2 + shift() : 0) - q[0];
                     if (metres > 0 && frontCm > 0) metres = Math.max(0, Math.min(metres, room(true)));
                     if (metres < 0 && rearCm > 0) metres = Math.min(0, Math.max(metres, -room(false)));
                     left(metres);

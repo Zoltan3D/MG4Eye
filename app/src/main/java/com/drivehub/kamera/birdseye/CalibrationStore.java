@@ -13,7 +13,10 @@ import java.nio.file.StandardCopyOption;
  */
 public final class CalibrationStore {
     static final String FILE="calibration-last-good.bin";
+    /** Hand alignment, and the calibration of the car it was made for. */
+    public static final String KEY_ALIGN="mosaicAlign",KEY_ALIGN_FOR="mosaicAlignFor";
     private static CalibrationStore instance;
+    private android.content.SharedPreferences prefs;
     private final File file;
     private String storedSha;
     private boolean realSeen;
@@ -26,7 +29,7 @@ public final class CalibrationStore {
         return new File(context.getApplicationContext().getNoBackupFilesDir(),"birdseye");
     }
     public static synchronized CalibrationStore get(Context context) {
-        if(instance==null)instance=new CalibrationStore(directory(context));
+        if(instance==null){instance=new CalibrationStore(directory(context));instance.prefs=com.drivehub.kamera.settings.UiPrefs.getPrefs(context.getApplicationContext());}
         return instance;
     }
 
@@ -61,10 +64,25 @@ public final class CalibrationStore {
         }
     }
 
-    synchronized boolean isFallback(BirdseyeCalibration calibration) {return calibration!=null&&calibration==fallback;}
+    synchronized boolean isFallback(BirdseyeCalibration calibration) {return calibration!=null&&fallback!=null&&calibration.sha256.startsWith(fallback.sha256);}
 
+    /** As the car has it, without any alignment by hand. */
+    public BirdseyeCalibration loadUntouched() throws IOException {return load(java.nio.file.Paths.get(BirdseyeCalibration.VEHICLE_PATH));}
     public BirdseyeCalibration loadVehicle() throws IOException {
-        return load(java.nio.file.Paths.get(BirdseyeCalibration.VEHICLE_PATH));
+        return aligned(load(java.nio.file.Paths.get(BirdseyeCalibration.VEHICLE_PATH)));
+    }
+    /** A garage that calibrates the cameras again makes the hand alignment wrong: it is dropped then. */
+    private BirdseyeCalibration aligned(BirdseyeCalibration car) {
+        if(prefs==null)return car;
+        com.drivehub.kamera.mosaic.Alignment by=com.drivehub.kamera.mosaic.Alignment.parse(prefs.getString(KEY_ALIGN,""));
+        if(by.none())return car;
+        String made=prefs.getString(KEY_ALIGN_FOR,"");
+        if(made.isEmpty())prefs.edit().putString(KEY_ALIGN_FOR,car.sha256).apply();
+        else if(!made.equals(car.sha256)) {
+            if(!isFallback(car))prefs.edit().remove(KEY_ALIGN).remove(KEY_ALIGN_FOR).apply();
+            return car;
+        }
+        try{return car.turned(by);}catch(RuntimeException odd){return car;}
     }
 
     /** Reads the vehicle file, falling back to the stored copy only under the rules above. */

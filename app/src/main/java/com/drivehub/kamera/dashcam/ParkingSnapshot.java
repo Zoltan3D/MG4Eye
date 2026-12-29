@@ -86,6 +86,13 @@ public final class ParkingSnapshot {
         worker.shutdownNow();
     }
 
+    /** The four views in one picture, smaller than on the stick: it has to go through the phone network. */
+    public static byte[] four(CameraSnapshotCapture.Set frames) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(600_000);
+        writeJpeg(frames, out);
+        return out.toByteArray();
+    }
+
     static void writeJpeg(CameraSnapshotCapture.Set images, OutputStream out) throws IOException {
         int width = CameraSnapshotCapture.WIDTH;
         int height = CameraSnapshotCapture.HEIGHT;

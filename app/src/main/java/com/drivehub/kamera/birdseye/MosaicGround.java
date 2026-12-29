@@ -35,6 +35,49 @@ final class MosaicGround {
         }
         indices = gridIndices();
     }
+    /** Ground kept on the little planet, how high the scenery on its edge stands, and how the surface bends. */
+    static final double PLANET_GROUND = 6200, PLANET_SCENE = 5200, PLANET_RADIUS = 3500, PLANET_FLAT = 1400, PLANET_BEND = 3000;
+    private static final int PLANET_RINGS = 50;
+    /**
+     * The surroundings rolled up into a small ball with the car standing on top. What the cameras see above the ground
+     * at its edge stands out around it.
+     */
+    static MosaicGround planet(FisheyeCamera[] cameras, CarFrame car) { return new MosaicGround(cameras, car); }
+    private MosaicGround(FisheyeCamera[] cameras, CarFrame car) {
+        this.cameras = cameras;
+        this.car = car;
+        vertices = new float[(AROUND + 1) * RINGS * Bowl.STRIDE];
+        double[] at = new double[2], edge = new double[3];
+        for (int j = 0; j < RINGS; j++) {
+            double d = j == 0 ? -780 : j < PLANET_RINGS ? INNER_MM + (PLANET_GROUND - INNER_MM) * Math.pow(j / (double) (PLANET_RINGS - 1), 1.6) : PLANET_GROUND;
+            double up = j < PLANET_RINGS ? 0 : PLANET_SCENE * (j - PLANET_RINGS + 1) / (RINGS - PLANET_RINGS);
+            for (int i = 0; i <= AROUND; i++) {
+                outline(car, d, i / (double) AROUND, at);
+                // From the shape of the car to a circle.
+                double rx = at[0] - car.centerX, ry = at[1] - car.centerY, here = Math.max(1, Math.hypot(rx, ry)), round = smooth(0, 4200, d), far = (here + (car.length / 2 + d - here) * round) / here;
+                at[0] = car.centerX + rx * far; at[1] = car.centerY + ry * far;
+                vertex(at[0], at[1], -up, 1 - smooth(PLANET_SCENE * 0.40, PLANET_SCENE * 0.96, up));
+                double x = at[0] - car.centerX, y = at[1] - car.centerY, away = Math.max(1, Math.hypot(x, y));
+                planetEdge(away, edge);
+                // Out along the surface normal.
+                double out = edge[0] + up * 0.62 * Math.sin(edge[2]), down = edge[1] - up * 0.62 * Math.cos(edge[2]);
+                int k = o - Bowl.STRIDE;
+                vertices[k] = (float) (car.centerX + x / away * out); vertices[k + 1] = (float) (car.centerY + y / away * out); vertices[k + 2] = (float) down;
+            }
+        }
+        indices = gridIndices();
+    }
+    /** Walks this far over the ball from its top: distance from the axis, depth, and the angle there. */
+    static void planetEdge(double away, double[] out) {
+        double r = Math.min(away, PLANET_FLAT), z = 0, angle = 0, step = 100;
+        for (double s = PLANET_FLAT; s < away; s += step) {
+            double ds = Math.min(step, away - s);
+            angle += ds / PLANET_RADIUS * smooth(PLANET_FLAT, PLANET_BEND, s);
+            angle = Math.min(angle, Math.toRadians(118));
+            r += ds * Math.cos(angle); z += ds * Math.sin(angle);
+        }
+        out[0] = r; out[1] = z; out[2] = angle;
+    }
     /** The first ring closes the hole under the car. */
     static double distance(int ring) { return ring == 0 ? -780 : INNER_MM + (OUTER_MM - INNER_MM) * Math.pow(ring / (double) (RINGS - 1), 1.8); }
     static short[] gridIndices() {

@@ -21,6 +21,7 @@ public final class MosaicState {
         if (screen == Screen.REPLAY) return VideosPanel.kind(this, cell);
         if (screen == Screen.TUNE) return TunePanel.kind(this, cell);
         if (park != null) return cell == 0 ? TileKind.TOP : TileKind.REAR;
+        if (cell == zoomed && look > 1 && layout.tile(cell) == TileKind.ORBIT) return look == 2 ? TileKind.PLANET : TileKind.GAME;
         return cell == borrowed() ? TileKind.TOP : layout.tile(cell);
     }
     /** Cell lent to the automatic zoom, or -1. */
@@ -105,5 +106,30 @@ public final class MosaicState {
     public boolean unseen;
     /** How see-through the car is: 0 solid to 2 nearly gone. */
     public int glass;
+    /** How the 3D view is shown when it fills the screen, and a recording: 0 usual, 1 from above, 2 little planet, 3 video game. */
+    public int look;
+    /** The looks can be chosen: the 3D view fills the screen, or a recording plays in one picture. */
+    public boolean looks() { return screen == Screen.REPLAY ? !replayFlat : screen == Screen.CAMERAS && !editing && park == null && !reversing && zoomed >= 0 && layout.tile(zoomed) == TileKind.ORBIT; }
+    /** For the dials of the game view: NaN when unknown. */
+    public float kmh = Float.NaN;
+    public int gear;
+    /** Marks for the last parking, or null, with the best so far and the seconds they stay. */
+    public com.drivehub.kamera.park.ParkScore.Result score;
+    public int scoreBest;
+    public boolean scoreRecord;
+    public String scoreWords = "";
+    public float scoreFor;
+    /** A film being made, 0 to 1; below 0 there is none. */
+    public float film = -1;
+    /** The film waits until the car stands. */
+    public boolean filmWaits;
+    /** Hand alignment of the cameras: which one is being turned, coarse steps, and the car's own calibration for comparison. */
+    public Alignment align = Alignment.NONE;
+    public int alignCamera = 2;
+    public boolean alignCoarse, alignOff, alignUndo;
+    /** Channel name for the phone, whether or not alerts are on. */
+    public String channel = "";
+    /** The space belongs to a charger. */
+    public boolean charging;
     public String message = "", toast = "";
 }

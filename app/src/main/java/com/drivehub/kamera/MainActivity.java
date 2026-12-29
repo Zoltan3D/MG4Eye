@@ -103,6 +103,11 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
     };
 
     private boolean closeOnPark(String viewId, String transition) {
+        // Marks for the parking are on their way or on the screen: a moment later.
+        if (previewResumed && mosaic != null && mosaic.scoring()) {
+            if (parkCloseViewId != null && parkCloseViewId.equals(viewId)) mosaic.postDelayed(() -> closeOnPark(viewId, transition), 300);
+            return false;
+        }
         if (!previewResumed || isFinishing() || parkCloseViewId == null || !parkCloseViewId.equals(viewId)
                 || !SignalService.closeOnPark(viewId, transition)) return false;
         finishMainView();

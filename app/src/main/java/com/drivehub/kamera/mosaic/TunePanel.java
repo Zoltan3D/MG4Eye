@@ -13,8 +13,71 @@ public final class TunePanel {
     private static int trial(MosaicState m) { Opt.Page p = m.tunePage; return p == Opt.Page.PATHS || p == Opt.Page.MARKS && m.tune != null && m.tune.get(Opt.TOW) == 2 ? 1 : p == Opt.Page.ZOOM ? 2 : p == Opt.Page.PICTURE ? 3 : 0; }
     static boolean paged(Opt.Page p) { return p != Opt.Page.PROFILE; }
     static TileKind firstView(Opt.Page p) {
+        if (p == Opt.Page.ALIGN) return TileKind.TOP;
         for (Opt o : p.options()) if (o.view != null) return o.view;
         return null;
+    }
+
+    // ---- turning the cameras until the lines meet ----
+    static final int COARSE = 10, COMPARE = 11;
+    static boolean aligning(MosaicState m) { return m.screen == MosaicState.Screen.TUNE && m.tunePage == Opt.Page.ALIGN; }
+    /** Close to the camera in question, with both of its seams in the picture. */
+    static float alignSpanMm(MosaicState m) { return m.alignCamera >= 2 ? 5000 : 7600; }
+    static float alignShiftMm(MosaicState m) { return m.alignCamera == 2 ? -2700 : m.alignCamera == 3 ? 2700 : 0; }
+    /** Camera order of the buttons: front, rear, left, right. */
+    private static final int[] ORDER = {2, 3, 0, 1};
+    /** 0 up, 1 down, 2 left, 3 right, 4 turn left, 5 turn right. */
+    private static float[] pad(int i, int width, float s) {
+        float x = split(width, s) + 20 * s, y = 210 * s, k = 108 * s, g = 10 * s;
+        switch (i) {
+            case 0: return new float[]{x + k + g, y, k, k};
+            case 1: return new float[]{x + k + g, y + 2 * (k + g), k, k};
+            case 2: return new float[]{x, y + k + g, k, k};
+            case 3: return new float[]{x + 2 * (k + g), y + k + g, k, k};
+            default: return new float[]{x + 3 * (k + g) + 26 * s + (i - 4) * (k + 30 * s + g), y, k + 30 * s, k};
+        }
+    }
+    private static float[] alignChoice(int width, float s) { return new float[]{split(width, s), 80 * s, 740 * s, 60 * s}; }
+    private static float[] below(int i, int width, float s) { return new float[]{split(width, s) + 400 * s, (328 + i * 76) * s, 320 * s, 64 * s}; }
+    private static MosaicChrome.Hit alignHit(int width, float s, float x, float y) {
+        float[] c = alignChoice(width, s);
+        if (in(c, x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.ALIGN, ORDER[Math.max(0, Math.min(3, choice(c, 4, x)))]);
+        for (int i = 0; i < 6; i++) if (in(pad(i, width, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.ALIGN, 4 + i);
+        for (int i = 0; i < 2; i++) if (in(below(i, width, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.ALIGN, i == 0 ? COARSE : COMPARE);
+        return new MosaicChrome.Hit(MosaicChrome.Action.NONE, -1);
+    }
+    private static String degrees(int tenths, boolean fr) { return (tenths < 0 ? "-" : tenths > 0 ? "+" : "") + Math.abs(tenths) / 10 + (fr ? "," : ".") + Math.abs(tenths) % 10 + "°"; }
+    private void align(Painter p, MosaicState m, int width, float s) {
+        boolean fr = m.french;
+        int camera = 0;
+        while (ORDER[camera] != m.alignCamera) camera++;
+        choices(p, alignChoice(width, s), fr ? new String[]{"Avant", "Arrière", "Gauche", "Droite"} : new String[]{"Front", "Rear", "Left", "Right"}, camera, m.tune.accent(), s);
+        float x0 = split(width, s) + 20 * s;
+        p.text(fr ? "Glisse l’image de cette caméra" : "Slide this camera’s picture", x0, 178 * s, 22 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+        p.text(fr ? "Tourne-la" : "Turn it", pad(4, width, s)[0], 178 * s, 22 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+        for (int i = 0; i < 6; i++) {
+            float[] r = pad(i, width, s);
+            float cx = r[0] + r[2] / 2, cy = r[1] + r[3] / 2, d = 20 * s;
+            p.fillRound(r[0], r[1], r[2], r[3], 22 * s, MosaicChrome.KEY);
+            if (i < 4) {
+                float ux = i == 2 ? -1 : i == 3 ? 1 : 0, uy = i == 0 ? -1 : i == 1 ? 1 : 0;
+                p.polyline(new float[]{cx - ux * d / 2 - uy * d, cy - uy * d / 2 - ux * d, cx + ux * d / 2, cy + uy * d / 2, cx - ux * d / 2 + uy * d, cy - uy * d / 2 + ux * d}, false, 7 * s, MosaicChrome.TEXT);
+            } else {
+                float way = i == 4 ? -1 : 1;
+                float[] arc = new float[26];
+                for (int k = 0; k < 13; k++) { double a = Math.toRadians(-90 + way * (-130 + k * 20)); arc[2 * k] = cx + (float) Math.cos(a) * 26 * s; arc[2 * k + 1] = cy + (float) Math.sin(a) * 26 * s; }
+                p.polyline(arc, false, 6 * s, MosaicChrome.TEXT);
+                float ex = arc[24], ey = arc[25];
+                double a = Math.toRadians(-90 + way * 110), tx = -Math.sin(a) * way, ty = Math.cos(a) * way, nx = Math.cos(a), ny = Math.sin(a);
+                p.fillPolygon(new float[]{ex + (float) (tx * 16 * s), ey + (float) (ty * 16 * s), ex + (float) (nx * 13 * s), ey + (float) (ny * 13 * s), ex - (float) (nx * 13 * s), ey - (float) (ny * 13 * s)}, MosaicChrome.TEXT);
+            }
+        }
+        button(p, below(0, width, s), m.alignCoarse ? fr ? "Grands pas (0,5°)" : "Large steps (0.5°)" : fr ? "Petits pas (0,1°)" : "Small steps (0.1°)", m.alignCoarse, 0xFFF2F5F8, s);
+        button(p, below(1, width, s), m.alignOff ? fr ? "Tu vois : sans réglage" : "Showing: without" : fr ? "Comparer sans réglage" : "Compare without", m.alignOff, MosaicChrome.AMBER, s);
+        Alignment a = m.align;
+        p.text((fr ? "Côté " : "Side ") + degrees(a.get(m.alignCamera, 0), fr) + (fr ? "   Avant/arrière " : "   Fore/aft ") + degrees(a.get(m.alignCamera, 1), fr) + (fr ? "   Tour " : "   Turn ") + degrees(a.get(m.alignCamera, 2), fr), below(0, width, s)[0], 498 * s, 18 * s, false, Painter.LEFT, 0xFFC2CCD6);
+        String[] say = fr ? new String[]{"Gare-toi bien droit sur un sol plat avec des lignes peintes.", "La calibration de la voiture n’est jamais modifiée."} : new String[]{"Stand on flat ground with painted lines.", "The car’s own calibration is never changed."};
+        for (int i = 0; i < 2; i++) p.text(say[i], x0, (582 + i * 30) * s, 20 * s, false, Painter.LEFT, MosaicChrome.MUTED);
     }
 
     // ---- geometry ----
@@ -87,6 +150,7 @@ public final class TunePanel {
         if (chips(m.tunePage)) for (int i = 0; i < 3; i++) if (in(foot(i + 1, width, height, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_VIEW, i);
         if (in(foot(4, width, height, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_UNDO, -1);
         if (paged(m.tunePage) && in(foot(5, width, height, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_RESET, -1);
+        if (aligning(m)) return alignHit(width, s, x, y);
         if (!paged(m.tunePage)) { for (int i = 0; i < 3; i++) if (in(profile(i, width, s), x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_PROFILE, i); return new MosaicChrome.Hit(MosaicChrome.Action.NONE, -1); }
         int[][] pictures = cells(m, model, width, height, s);
         for (int i = 0; i < pictures.length; i++) if (kind(m, i) == TileKind.ORBIT && in(new float[]{pictures[i][0], pictures[i][1], pictures[i][2], pictures[i][3]}, x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.CELL, i);
@@ -158,7 +222,8 @@ public final class TunePanel {
             if (Opt.Page.values()[i] == Opt.Page.OTHER && !m.update.isEmpty()) p.circle(r[0] + r[2] - 10 * s, r[1] + 14 * s, 7 * s, m.tune.accent());
             if (on) p.fillRound(r[0] + r[2] / 2 - 18 * s, r[1] + r[3] - 5 * s, 36 * s, 4 * s, 2 * s, m.tune.accent());
         }
-        if (!paged(m.tunePage)) profiles(p, m, width, s);
+        if (aligning(m)) align(p, m, width, s);
+        else if (!paged(m.tunePage)) profiles(p, m, width, s);
         else {
             Opt[] all = m.tunePage.options();
             for (int i = 0; i < all.length; i++) option(p, m, all[i], row(m, i, width, s), s);
@@ -167,7 +232,7 @@ public final class TunePanel {
         }
         button(p, foot(0, width, height, s), fr ? "Terminé" : "Done", true, m.tune.accent(), s);
         if (chips(m.tunePage)) for (int i = 0; i < 3; i++) button(p, foot(i + 1, width, height, s), i == 2 ? "3D" : i == 1 ? fr ? "Dessus" : "Above" : VIEWS[i].label(fr), m.tuneView == VIEWS[i], 0xFFF2F5F8, s);
-        button(p, foot(4, width, height, s), fr ? "Annuler" : "Undo", false, m.tune.canUndo() ? 0 : -1, s);
+        button(p, foot(4, width, height, s), fr ? "Annuler" : "Undo", false, (aligning(m) ? m.alignUndo : m.tune.canUndo()) ? 0 : -1, s);
         if (paged(m.tunePage)) button(p, foot(5, width, height, s), m.sure ? fr ? "Sûr ? Touche encore" : "Sure? Tap again" : fr ? "Page d’origine" : "Reset this page", m.sure, MosaicChrome.AMBER, s);
     }
     static TileKind view(int i) { return VIEWS[i]; }
@@ -192,6 +257,17 @@ public final class TunePanel {
             return;
         }
         p.cornerMask(c[0], c[1], c[2], c[3], 16 * s, BASE);
+        if (aligning(m)) {
+            String text = m.alignOff ? fr ? "Calibration d’origine de la voiture" : "As the car is calibrated" : fr ? "Fais se rejoindre les lignes peintes aux coins" : "Make the painted lines meet at the corners";
+            float w = p.measure(text, 22 * s, true) + 40 * s;
+            p.fillRound(c[0] + 16 * s, c[1] + 16 * s, w, 48 * s, 24 * s, 0xE60C0F13);
+            p.text(text, c[0] + 36 * s, c[1] + 40 * s, 22 * s, true, Painter.LEFT, m.alignOff ? MosaicChrome.AMBER : MosaicChrome.TEXT);
+        }
+        if (m.tunePage == Opt.Page.PARK && m.tune.on(Opt.WHERE)) {
+            p.fillRound(c[0] + 16 * s, c[1] + c[3] - 96 * s, c[2] - 32 * s, 80 * s, 18 * s, 0xE60C0F13);
+            fit(p, fr ? "Au contact coupé, les 4 vues partent sur ton téléphone. Dans l’app ntfy, abonne-toi à :" : "When you switch off, the 4 views go to your phone. In the ntfy app, subscribe to:", c[0] + 34 * s, c[1] + c[3] - 72 * s, 19 * s, c[2] - 68 * s, false, Painter.LEFT, 0xFFC2CCD6);
+            p.text(m.channel, c[0] + 34 * s, c[1] + c[3] - 40 * s, 25 * s, true, Painter.LEFT, m.tune.accent());
+        }
         if (m.tunePage == Opt.Page.DASHCAM) loop(p, m, c, s);
         if (m.tunePage == Opt.Page.PARK && m.tune.on(Opt.P_BUTTON)) parkButton(p, c[0] + c[2] - 90 * s, c[1] + 90 * s, 22 + 6 * m.tune.get(Opt.P_SIZE), s);
         if (m.tuneView == TileKind.KERB) MosaicChrome.kerb(p, m, c, s);

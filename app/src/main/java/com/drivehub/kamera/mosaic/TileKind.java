@@ -8,7 +8,12 @@ public enum TileKind {
     FRONT("front", "Avant", "Front"),
     LEFT("left", "Côté gauche", "Left side"),
     RIGHT("right", "Côté droit", "Right side"),
-    KERB("kerb", "Trottoir", "Kerb");
+    KERB("kerb", "Trottoir", "Kerb"),
+    PLANET("planet", "Mini planète", "Little planet"),
+    GAME("game", "Jeu vidéo", "Video game");
+
+    /** A finger turns it. */
+    public boolean spins() { return this == ORBIT || this == PLANET; }
 
     public final String id, fr, en;
     TileKind(String id, String fr, String en) { this.id = id; this.fr = fr; this.en = en; }

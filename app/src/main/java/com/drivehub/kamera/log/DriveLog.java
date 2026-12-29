@@ -14,7 +14,7 @@ public final class DriveLog {
             this.at = at; this.kmh = kmh; this.wheelDegrees = wheelDegrees; this.gear = gear; this.left = left; this.right = right; this.latitude = latitude; this.longitude = longitude;
         }
     }
-    private static final int SIZE = 1200;
+    private static final int SIZE = 1800;
     private static final long EVERY_MS = 200;
     private final Sample[] ring = new Sample[SIZE];
     private int next, used;

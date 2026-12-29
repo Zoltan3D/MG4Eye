@@ -10,7 +10,8 @@ import com.drivehub.kamera.park.ParkSpot;
 public final class MosaicChrome {
     public enum Action { NONE, CLOSE, ARRANGE, DONE, UNDO, RESET, KERB, SAVE_EVENT, SETTINGS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO, PARK_AGAIN,
             VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS, PHONE, DASHCAM, PICK, PICK_ALL, CLIP_LOCK, CLIP_DELETE,
-            TUNE_PAGE, TUNE_SET, TUNE_TRY, TUNE_VIEW, TUNE_UNDO, TUNE_RESET, TUNE_PROFILE, TUNE_MORE, TRAILER, WAKE }
+            TUNE_PAGE, TUNE_SET, TUNE_TRY, TUNE_VIEW, TUNE_UNDO, TUNE_RESET, TUNE_PROFILE, TUNE_MORE, TRAILER, WAKE,
+            ALIGN, LOOK, SHOT, FILM, PARK_POST, SCORE_OK }
     public static final class Hit {
         public final Action action;
         /** Second number: the new value of a setting. */
@@ -29,8 +30,8 @@ public final class MosaicChrome {
             RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.PARK, Action.SETTINGS};
     /** Reversing: only what helps to park, in the same places as before. */
     private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB, Action.PARK},
-            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS},
-            RAIL_CLIPS = {Action.BACK, Action.PICK, null, null, Action.PHONE, Action.DASHCAM}, RAIL_PICK = {Action.BACK}, RAIL_WATCH = {Action.BACK, null, Action.FLAT, Action.GLASS, Action.CLIP_LOCK, Action.CLIP_DELETE};
+            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS},
+            RAIL_CLIPS = {Action.BACK, Action.PICK, null, null, Action.PHONE, Action.DASHCAM}, RAIL_PICK = {Action.BACK}, RAIL_WATCH = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS, Action.CLIP_LOCK, Action.CLIP_DELETE};
     private static final Action[] RAIL_EDIT = {Action.DONE, Action.UNDO, Action.RESET};
     private static Action[] rail(MosaicState m) {
         if (m.screen != MosaicState.Screen.CAMERAS) return m.screen == MosaicState.Screen.VIDEOS ? m.picking ? RAIL_PICK : m.tab > 0 && m.clips.length > 0 ? RAIL_CLIPS : RAIL_VIDEOS : m.watched >= 0 ? RAIL_WATCH : RAIL_REPLAY;
@@ -92,8 +93,8 @@ public final class MosaicChrome {
     private static boolean in(float[] r, float x, float y) { return x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]; }
 
     /** Framing of the view from above for the renderer; 0 is the usual close one. */
-    public float topSpanMm(MosaicState m) { return m.park == null ? 0 : ParkPanel.SPAN_MM; }
-    public float topShiftMm() { return ParkPanel.SHIFT_MM; }
+    public float topSpanMm(MosaicState m) { return TunePanel.aligning(m) ? TunePanel.alignSpanMm(m) : m.park == null ? 0 : ParkPanel.SPAN_MM; }
+    public float topShiftMm(MosaicState m) { return TunePanel.aligning(m) ? TunePanel.alignShiftMm(m) : ParkPanel.SHIFT_MM; }
     /** Part of the space being placed that lies under the finger. */
     public ParkPanel.Grip parkGrip(MosaicState m, float x, float y) { return m.park == null || m.way != null ? ParkPanel.Grip.NONE : parkPanel.grip(m.park, cells(m)[0], x, y, s); }
     public ParkSpot parkDrag(MosaicState m, ParkPanel.Grip grip, float dx, float dy) { return parkPanel.drag(m.park.spot(), grip, cells(m)[0], dx, dy); }
@@ -102,8 +103,100 @@ public final class MosaicChrome {
     public Hit drag(MosaicState m, Hit started, float x) { return m.screen != MosaicState.Screen.TUNE || started.action != Action.TUNE_SET && started.action != Action.TUNE_TRY ? null : tuning.drag(m, started, width, s, x); }
     private float[] trailer() { float w = 720 * s; return new float[]{rail() + (width - rail() - w) / 2, height - 104 * s, w, 84 * s}; }
 
+    // ---- looks, dials and marks ----
+    /** The looks of the big picture, then the button that takes one. */
+    private float[] look(MosaicState m, int i) {
+        float w = 138 * s, gap = 8 * s, shot = 168 * s, x = width - shot - 4 * (w + gap) - 14 * s;
+        if (i == 0 && !offered(m, 1)) i = 1;
+        return i < 4 ? new float[]{x + i * (w + gap), 14 * s, w, 60 * s} : new float[]{width - shot - 12 * s, 14 * s, shot, 60 * s};
+    }
+    private static final String[][] LOOKS = {{"3D", "Dessus", "Planète", "Jeu"}, {"3D", "Above", "Planet", "Game"}};
+    /** From above only makes sense for a recording: live there is a view of its own. */
+    private static boolean offered(MosaicState m, int look) { return look != 1 || m.screen == MosaicState.Screen.REPLAY; }
+    private Hit looks(MosaicState m, float x, float y) {
+        for (int i = 0; i < 5; i++) if ((i == 4 || offered(m, i)) && in(look(m, i), x, y)) return new Hit(i == 4 ? Action.SHOT : Action.LOOK, i);
+        return null;
+    }
+    private void looks(Painter p, MosaicState m) {
+        for (int i = 0; i < 5; i++) {
+            if (i < 4 && !offered(m, i)) continue;
+            float[] r = look(m, i);
+            boolean on = m.look == i || i == 0 && !offered(m, m.look) && m.look == 1;
+            p.fillRound(r[0], r[1], r[2], r[3], 20 * s, on ? accent : 0xE61B212A);
+            p.text(i == 4 ? "Photo" : LOOKS[m.french ? 0 : 1][i], r[0] + r[2] / 2 + (i == 4 ? 22 * s : 0), r[1] + r[3] / 2, 23 * s, true, Painter.CENTER, on ? 0xFF0A1420 : TEXT);
+            if (i == 4) {
+                float cx = r[0] + 40 * s, cy = r[1] + r[3] / 2 + 1 * s;
+                p.strokeRound(cx - 18 * s, cy - 12 * s, 36 * s, 26 * s, 7 * s, 3.5f * s, TEXT);
+                p.ring(cx, cy + 1 * s, 7 * s, 3.5f * s, TEXT);
+                p.fillRound(cx - 8 * s, cy - 18 * s, 16 * s, 7 * s, 3 * s, TEXT);
+            }
+        }
+    }
+    /** Segments of an old dial: top, upper right, lower right, bottom, lower left, upper left, middle. */
+    private static final int[] SEGMENTS = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+    private static void digit(Painter p, int value, float x, float y, float w, float h, int on, int off) {
+        float t = w * 0.17f, m = y + h / 2, g = t * 0.6f;
+        float[][] at = {{x + g, y, x + w - g, y}, {x + w, y + g, x + w, m - g}, {x + w, m + g, x + w, y + h - g}, {x + g, y + h, x + w - g, y + h}, {x, m + g, x, y + h - g}, {x, y + g, x, m - g}, {x + g, m, x + w - g, m}};
+        int lit = value < 0 ? 0 : SEGMENTS[value];
+        for (int pass = 0; pass < 2; pass++) for (int i = 0; i < 7; i++) if ((lit >> i & 1) == pass) p.polyline(at[i], false, t, pass == 1 ? on : off);
+    }
+    /** An old racing game: speed in segments, a bar that fills, the gear. */
+    private void dials(Painter p, MosaicState m, int[] c) { dials(p, m.kmh, m.gear, c, Math.max(0.55f, Math.min(1, c[3] / (560 * s))) * s); }
+    public static final int DIALS_WIDTH = 414, DIALS_HEIGHT = 212;
+    public static void dials(Painter p, float kmh, int gearNow, int[] c, float k) {
+        float w = 370 * k, h = 168 * k, x = c[0] + 22 * k, y = c[1] + c[3] - h - 22 * k;
+        boolean known = kmh == kmh;
+        int speed = known ? Math.min(999, Math.round(Math.abs(kmh))) : 0, ink = accent, off = 0x26FFFFFF;
+        p.fillRound(x, y, w, h, 18 * k, 0xD9080A0D);
+        p.strokeRound(x + 2 * k, y + 2 * k, w - 4 * k, h - 4 * k, 16 * k, 3 * k, 0xFF3A4552);
+        for (int i = 0; i < 3; i++) {
+            int unit = i == 0 ? 100 : i == 1 ? 10 : 1;
+            digit(p, !known || unit > 1 && speed < unit ? -1 : speed / unit % 10, x + (30 + i * 72) * k, y + 26 * k, 46 * k, 76 * k, ink, off);
+        }
+        p.text("km/h", x + 240 * k, y + 94 * k, 20 * k, true, Painter.LEFT, MUTED);
+        String gear = gearNow == 1 ? "P" : gearNow == 2 ? "R" : gearNow == 3 ? "N" : gearNow == 4 ? "D" : "-";
+        p.fillRound(x + 296 * k, y + 22 * k, 54 * k, 54 * k, 10 * k, ink);
+        p.text(gear, x + 323 * k, y + 49 * k, 38 * k, true, Painter.CENTER, 0xFF0A1420);
+        for (int i = 0; i < 20; i++) {
+            boolean lit = speed > i * 7;
+            p.fillRound(x + (22 + i * 16.5f) * k, y + 126 * k, 12 * k, 22 * k, 2 * k, !lit ? off : i > 16 ? RED : i > 13 ? AMBER : ink);
+        }
+    }
+    private float[] board() { float w = 880 * s, h = 372 * s; return new float[]{rail() + (width - rail() - w) / 2, (height - h) / 2, w, h}; }
+    private static String mark(int tenths, boolean fr) { return tenths % 10 == 0 ? String.valueOf(tenths / 10) : tenths / 10 + (fr ? "," : ".") + tenths % 10; }
+    private void score(Painter p, MosaicState m) {
+        com.drivehub.kamera.park.ParkScore.Result q = m.score;
+        boolean fr = m.french;
+        float[] r = board();
+        int color = q.tenths >= 80 ? GREEN : q.tenths >= 50 ? AMBER : RED;
+        p.fillRound(rail(), 0, width - rail(), height, 0, 0x99050608);
+        p.fillRound(r[0], r[1], r[2], r[3], 30 * s, 0xFF12161C);
+        p.strokeRound(r[0], r[1], r[2], r[3], 30 * s, 3 * s, color);
+        float cx = r[0] + 170 * s, cy = r[1] + r[3] / 2;
+        p.ring(cx, cy, 116 * s, 14 * s, 0xFF2C3540);
+        float[] arc = new float[82];
+        for (int i = 0; i <= 40; i++) { double a = -Math.PI / 2 + 2 * Math.PI * i / 40 * q.tenths / 100; arc[2 * i] = cx + (float) Math.cos(a) * 116 * s; arc[2 * i + 1] = cy + (float) Math.sin(a) * 116 * s; }
+        p.polyline(arc, false, 14 * s, color);
+        p.text(mark(q.tenths, fr), cx, cy - 8 * s, 84 * s, true, Painter.CENTER, TEXT);
+        p.text(fr ? "sur 10" : "out of 10", cx, cy + 52 * s, 24 * s, true, Painter.CENTER, MUTED);
+        float x = r[0] + 330 * s, room = r[2] - 360 * s, size = 34 * s, wide = p.measure(m.scoreWords, size, true);
+        p.text(q.kerb ? fr ? "Ton créneau" : "Parallel parking" : fr ? "Ta bataille" : "Bay parking", x, r[1] + 48 * s, 24 * s, true, Painter.LEFT, MUTED);
+        p.text(m.scoreWords, x, r[1] + 96 * s, wide > room ? size * room / wide : size, true, Painter.LEFT, TEXT);
+        String[] names = fr ? new String[]{"Manœuvres", "Trottoir", "Durée"} : new String[]{"Moves", "Kerb", "Time"};
+        String[] values = {String.valueOf(q.moves), q.cm > 0 ? q.cm + " cm" + (q.degrees >= 2 ? fr ? ", de travers" : ", crooked" : fr ? ", bien droit" : ", straight") : fr ? "pas vu" : "not seen", VideosPanel.length(q.seconds, fr)};
+        float y = r[1] + 158 * s;
+        for (int i = 0; i < 3; i++) {
+            if (i == 1 && !q.kerb) continue;
+            p.text(names[i], x, y, 25 * s, false, Painter.LEFT, 0xFFC2CCD6);
+            p.text(values[i], r[0] + r[2] - 32 * s, y, 27 * s, true, Painter.RIGHT, TEXT);
+            y += 46 * s;
+        }
+        p.text(m.scoreRecord ? fr ? "Nouveau record !" : "New record!" : (fr ? "Ton record : " : "Your record: ") + mark(m.scoreBest, fr), x, r[1] + r[3] - 46 * s, 27 * s, true, Painter.LEFT, m.scoreRecord ? GREEN : accent);
+    }
+
     public Hit hit(MosaicState m, float x, float y) {
         look(m);
+        if (m.score != null && m.screen == MosaicState.Screen.CAMERAS) return new Hit(Action.SCORE_OK, -1);
         if (m.screen == MosaicState.Screen.TUNE) return tuning.hit(m, model(), width, height, s, x, y);
         // The first touch only brings the buttons back.
         if (hidden) return new Hit(Action.WAKE, -1);
@@ -124,8 +217,9 @@ public final class MosaicChrome {
             return new Hit(distance < 54 * s ? rail[best] : Action.NONE, -1);
         }
         if (m.screen == MosaicState.Screen.VIDEOS) return videos.hit(m, width, height, rail(), s, x, y);
+        if (m.looks()) { Hit look = looks(m, x, y); if (look != null) return look; }
         if (m.screen == MosaicState.Screen.REPLAY) return videos.hitPlayer(m, width, height, rail(), s, x, y);
-        if (m.park != null) return new Hit(parkPanel.hit(m, width, height, rail(), s, x, y), -1);
+        if (m.park != null) { int[] post = parkPanel.post(m, cells(m)[0], x, y); return post != null ? new Hit(Action.PARK_POST, post[0], post[1]) : new Hit(parkPanel.hit(m, width, height, rail(), s, x, y), -1); }
         if (m.editing) for (int i = 0; i < MosaicTemplate.values().length; i++) if (in(template(i), x, y)) return new Hit(Action.TEMPLATE, i);
         if (m.editing) for (int i = 0; i < MosaicScene.values().length; i++) if (in(tab(i), x, y)) return new Hit(Action.SCENE, i);
         if (m.zoomed >= 0) return new Hit(Action.CELL, m.zoomed);
@@ -150,16 +244,19 @@ public final class MosaicChrome {
                     p.cornerMask(shown[i][0], shown[i][1], shown[i][2], shown[i][3], 20 * s, BACK);
                     if (shown.length > 1) p.text(m.kind(i).label(m.french), shown[i][0] + 22 * s, shown[i][1] + 30 * s, 23 * s, true, Painter.LEFT, TEXT);
                 }
+                if (m.looks()) { looks(p, m); if (m.look == 3) dials(p, m, shown[0]); }
                 videos.drawPlayer(p, m, width, height, rail(), s);
             }
             rail(p, m);
             if (!m.message.isEmpty() && m.screen == MosaicState.Screen.REPLAY) banner(p, m.message, (height - 72 * s) / 2, AMBER);
-            if (!m.toast.isEmpty()) banner(p, m.toast, height - 100 * s, accent);
+            if (!m.toast.isEmpty()) banner(p, m.toast, height - 100 * s, accent); else film(p, m);
             return;
         }
         p.fillRound(0, 0, rail() - 0.5f, height, 0, BACK);
         int[][] cells = m.zoomed >= 0 ? new int[][]{fullCell(m)} : cells(m);
         for (int i = 0; i < cells.length; i++) cell(p, m, cells[i], m.zoomed >= 0 ? m.zoomed : i);
+        for (int i = 0; i < cells.length; i++) if (m.kind(m.zoomed >= 0 ? m.zoomed : i) == TileKind.GAME && !m.editing) dials(p, m, cells[i]);
+        if (m.looks()) looks(p, m);
         if (m.park != null) parkPanel.draw(p, m, cells[0], width, height, rail(), s);
         if (m.editing) { strip(p, m); subject(p, m); }
         if (hidden) { if (m.rec == MosaicState.Rec.RECORDING) p.circle(22 * s, height - 22 * s, 7 * s, RED); } else rail(p, m);
@@ -171,7 +268,12 @@ public final class MosaicChrome {
         if (m.dragging >= 0) drag(p, m);
         if (m.choosing >= 0) sheet(p, m);
         if (!m.message.isEmpty()) banner(p, m.message, (height - 72 * s) / 2, AMBER);
-        if (!m.toast.isEmpty()) banner(p, m.toast, height - 100 * s, accent);
+        if (m.score != null) score(p, m);
+        else if (!m.toast.isEmpty()) banner(p, m.toast, height - 100 * s, accent);
+    }
+    private void film(Painter p, MosaicState m) {
+        if (m.film < 0) return;
+        banner(p, (m.french ? "Film en préparation : " : "Making the film: ") + Math.round(m.film * 100) + " %" + (m.filmWaits ? m.french ? " · j’attends que tu t’arrêtes" : " · waiting for a stop" : ""), height - (m.screen == MosaicState.Screen.REPLAY ? 236 : 100) * s, accent);
     }
 
     private void cell(Painter p, MosaicState m, int[] c, int index) {
@@ -311,6 +413,9 @@ public final class MosaicChrome {
                     p.polyline(new float[]{cx - 6 * s, cy - 20 * s, cx + 6 * s, cy - 20 * s}, false, 4 * s, ink);
                     p.polyline(new float[]{cx - 14 * s, cy - 13 * s, cx - 11 * s, cy + 20 * s, cx + 11 * s, cy + 20 * s, cx + 14 * s, cy - 13 * s}, false, 4 * s, ink);
                     for (int j = -1; j <= 1; j += 2) p.polyline(new float[]{cx + j * 4.5f * s, cy - 5 * s, cx + j * 4.5f * s, cy + 12 * s}, false, 3 * s, ink); break;
+                case FILM: // clapper board
+                    p.strokeRound(cx - 23 * s, cy - 8 * s, 46 * s, 28 * s, 6 * s, 4 * s, ink);
+                    p.polyline(new float[]{cx - 22 * s, cy - 15 * s, cx + 20 * s, cy - 24 * s}, false, 6 * s, ink); break;
                 case FLAT: // four pictures
                     for (int j = 0; j < 4; j++) p.fillRound(cx - 23 * s + (j % 2) * 25 * s, cy - 18 * s + (j / 2) * 20 * s, 21 * s, 16 * s, 4 * s, ink); break;
                 case GLASS: // see-through car
@@ -367,6 +472,7 @@ public final class MosaicChrome {
             case RESET: return m.sure ? fr ? "Sûr ?" : "Sure?" : fr ? "D’origine" : "Original";
             case GLASS: return fr ? "Transparence" : "See-through";
             case FLAT: return fr ? "4 caméras" : "4 cameras";
+            case FILM: return fr ? "Faire un film" : "Make a film";
             case PICK: return fr ? "Sélection" : "Select";
             case CLIP_LOCK: return locked(m) ? fr ? "Verrouillée" : "Locked" : fr ? "Verrouiller" : "Lock";
             case CLIP_DELETE: return m.sure ? fr ? "Sûr ?" : "Sure?" : fr ? "Supprimer" : "Delete";
@@ -459,6 +565,8 @@ public final class MosaicChrome {
         float w = r * 0.5f, h = r * 0.92f, d = r * 1.15f;
         int soft = (ink & 0xFFFFFF) | 0x59000000;
         switch (kind) {
+            case PLANET: p.ring(cx, cy + r * 0.35f, r * 0.72f, r * 0.13f, ink); p.fillRound(cx - r * 0.3f, cy - r * 0.95f, r * 0.6f, r * 0.42f, r * 0.12f, ink); p.ring(cx, cy + r * 0.35f, r * 1.1f, r * 0.06f, soft); return;
+            case GAME: p.strokeRound(cx - r, cy - r * 0.6f, 2 * r, 1.25f * r, r * 0.5f, r * 0.13f, ink); p.polyline(new float[]{cx - r * 0.72f, cy, cx - r * 0.24f, cy}, false, r * 0.14f, ink); p.polyline(new float[]{cx - r * 0.48f, cy - r * 0.24f, cx - r * 0.48f, cy + r * 0.24f}, false, r * 0.14f, ink); p.circle(cx + r * 0.34f, cy + r * 0.14f, r * 0.12f, ink); p.circle(cx + r * 0.66f, cy - r * 0.12f, r * 0.12f, ink); return;
             case TOP: p.ring(cx, cy, r * 1.12f, r * 0.12f, soft); w *= 0.72f; h *= 0.72f; break;
             case REAR: p.fillPolygon(new float[]{cx - w * .8f, cy + h, cx + w * .8f, cy + h, cx + d, cy + h + r * .62f, cx - d, cy + h + r * .62f}, ink); cy -= r * .28f; break;
             case FRONT: p.fillPolygon(new float[]{cx - w * .8f, cy - h, cx + w * .8f, cy - h, cx + d, cy - h - r * .62f, cx - d, cy - h - r * .62f}, ink); cy += r * .28f; break;
