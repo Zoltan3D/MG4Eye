@@ -146,6 +146,7 @@ final class TunePanel {
             boolean on = m.tunePage == Opt.Page.values()[i];
             if (on) p.fillRound(r[0], r[1], r[2], r[3], 18 * s, 0xFF222A34);
             fit(p, Opt.Page.values()[i].label(fr), r[0] + r[2] / 2, r[1] + r[3] / 2, 21 * s, r[2] - 12 * s, on, Painter.CENTER, on ? MosaicChrome.TEXT : MosaicChrome.MUTED);
+            if (Opt.Page.values()[i] == Opt.Page.OTHER && !m.update.isEmpty()) p.circle(r[0] + r[2] - 10 * s, r[1] + 14 * s, 7 * s, m.tune.accent());
             if (on) p.fillRound(r[0] + r[2] / 2 - 18 * s, r[1] + r[3] - 5 * s, 36 * s, 4 * s, 2 * s, m.tune.accent());
         }
         if (!paged(m.tunePage)) profiles(p, m, width, s);

@@ -178,6 +178,10 @@ public final class MosaicView extends FrameLayout {
         applyPreferences();
         gl.onResume();
         updateBlocked();
+        if (!state.reversing) com.drivehub.kamera.ota.OtaWatch.check(getContext(), version -> {
+            state.update = version;
+            if (resumed && !state.reversing && state.toast.isEmpty()) state.toast = state.french ? "Version " + version + " disponible : Réglages, Système" : "Version " + version + " available: Settings, System";
+        });
         loadAbsence();
         followVehicle();
         plan();

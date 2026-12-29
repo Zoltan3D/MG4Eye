@@ -57,9 +57,10 @@ jobs:
           got="$(openssl x509 -in "$keys/platform.x509.pem" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f)"
           test "$got" = c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8
           apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          version="$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle)"
           mkdir -p dist
           "$apksigner" sign --v4-signing-enabled false --key "$keys/platform.pk8" --cert "$keys/platform.x509.pem" \
-            --out "dist/MG4Eye-${GITHUB_RUN_NUMBER}.apk" app/build/outputs/apk/release/app-release-unsigned.apk
+            --out "dist/MG4Eye-${version}.apk" app/build/outputs/apk/release/app-release-unsigned.apk
           "$apksigner" verify --print-certs dist/*.apk
 
       # On main the APK goes to the pre-release, which does not count as Actions storage.
@@ -71,14 +72,16 @@ jobs:
           path: dist/
           retention-days: 1
 
-      - name: Publish test build
+      # The app in the car looks for the newest release: tag "v" + version, APK and its checksum side by side.
+      - name: Publish release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd dist && sha256sum *.apk | tee SHA256.txt)
-          gh release create "test-${GITHUB_RUN_NUMBER}" dist/* --prerelease --target "$GITHUB_SHA" \
-            --title "MG4Eye test ${GITHUB_RUN_NUMBER}" --notes "Test build, first tries only while parked."
+          version="$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle)"
+          (cd dist && sha256sum "MG4Eye-$version.apk" | tee "MG4Eye-$version.apk.sha256")
+          gh release create "v$version" dist/* --latest --target "$GITHUB_SHA" \
+            --title "MG4Eye $version" --notes-file "docs/notes/$version.md"
 
       - name: Upload test reports
         if: failure()

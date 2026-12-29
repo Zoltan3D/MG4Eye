@@ -10,8 +10,7 @@ import java.util.Locale;
 
 final class OtaReleaseAssets {
 
-    private static final String GITHUB_ASSET_PREFIX = "/jamakr4/mg4-360-camera-app/releases/download/";
-    private static final String GITLAB_PROJECT_PREFIX = "/jamakr4/mg4-360-camera-app/";
+    private static final String GITHUB_ASSET_PREFIX = "/zoltan3d/mg4eye/releases/download/";
 
     private OtaReleaseAssets() {
     }
@@ -32,7 +31,6 @@ final class OtaReleaseAssets {
             if (host == null || path == null || path.contains("/../")) return false;
             path = path.toLowerCase(Locale.US);
             if ("github.com".equalsIgnoreCase(host)) return path.startsWith(GITHUB_ASSET_PREFIX);
-            if ("gitlab.com".equalsIgnoreCase(host)) return path.startsWith(GITLAB_PROJECT_PREFIX);
             return false;
         } catch (Exception e) {
             return false;
@@ -54,24 +52,6 @@ final class OtaReleaseAssets {
         return chooseBestApkAsset(candidates);
     }
 
-    static ApkAsset selectGitLabApkAsset(JSONArray links) {
-        if (links == null || links.length() == 0) return null;
-
-        List<ApkAsset> candidates = new ArrayList<>();
-        for (int i = 0; i < links.length(); i += 1) {
-            JSONObject link = links.optJSONObject(i);
-            if (link == null) continue;
-            String name = link.optString("name", "");
-            String downloadUrl = firstNonEmpty(
-                    link.optString("direct_asset_url", ""),
-                    link.optString("url", "")
-            );
-            if (!name.toLowerCase(Locale.US).endsWith(".apk") || !isTrustedAssetUrl(downloadUrl)) continue;
-            candidates.add(new ApkAsset(name, downloadUrl));
-        }
-        return chooseBestApkAsset(candidates);
-    }
-
     static HashAsset selectGitHubHashAsset(JSONArray assets, String apkFileName) {
         if (assets == null || assets.length() == 0 || apkFileName == null || apkFileName.isEmpty()) return null;
         String expectedSidecarName = apkFileName + ".sha256";
@@ -81,29 +61,6 @@ final class OtaReleaseAssets {
             if (asset == null) continue;
             String name = asset.optString("name", "");
             String downloadUrl = asset.optString("browser_download_url", "");
-            if (!isTrustedAssetUrl(downloadUrl)) continue;
-            if (expectedSidecarName.equalsIgnoreCase(name)) {
-                return new HashAsset(name, downloadUrl);
-            }
-            if ("SHA256SUMS".equalsIgnoreCase(name)) {
-                fallback = new HashAsset(name, downloadUrl);
-            }
-        }
-        return fallback;
-    }
-
-    static HashAsset selectGitLabHashAsset(JSONArray links, String apkFileName) {
-        if (links == null || links.length() == 0 || apkFileName == null || apkFileName.isEmpty()) return null;
-        String expectedSidecarName = apkFileName + ".sha256";
-        HashAsset fallback = null;
-        for (int i = 0; i < links.length(); i += 1) {
-            JSONObject link = links.optJSONObject(i);
-            if (link == null) continue;
-            String name = link.optString("name", "");
-            String downloadUrl = firstNonEmpty(
-                    link.optString("direct_asset_url", ""),
-                    link.optString("url", "")
-            );
             if (!isTrustedAssetUrl(downloadUrl)) continue;
             if (expectedSidecarName.equalsIgnoreCase(name)) {
                 return new HashAsset(name, downloadUrl);

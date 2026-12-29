@@ -135,7 +135,7 @@ final class OtaUpdateManager {
 
         String fileName = sanitizeFileName(
                 (info.assetFileName == null || info.assetFileName.trim().isEmpty())
-                        ? String.format(Locale.US, "mg4-360-cam-%s.apk", info.latestVersion)
+                        ? String.format(Locale.US, "MG4Eye-%s.apk", info.latestVersion)
                         : info.assetFileName
         );
         File targetFile = preparePublicDownloadFile(fileName);

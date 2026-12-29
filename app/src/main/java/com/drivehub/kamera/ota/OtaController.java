@@ -2,6 +2,7 @@ package com.drivehub.kamera.ota;
 
 import com.drivehub.kamera.R;
 
+import com.drivehub.kamera.dashcam.RecordingService;
 import com.drivehub.kamera.settings.UiPrefs;
 
 import android.app.Dialog;
@@ -50,9 +51,6 @@ public final class OtaController {
         this.activity = activity;
     }
 
-    /** This fork has no public releases yet; the original channel would replace it with another app. */
-    private static final boolean UPDATES_AVAILABLE = false;
-
     public void setup(
             Dialog settingsDialog,
             TextView updateTag,
@@ -84,11 +82,9 @@ public final class OtaController {
         }
 
         if (updateTag == null) return;
-        if (!UPDATES_AVAILABLE) {
-            updateTag.setVisibility(android.view.View.GONE);
-            if (betaSwitch != null) betaSwitch.setVisibility(android.view.View.GONE);
-            return;
-        }
+        // One place and one kind of version: nothing to choose.
+        if (betaSwitch != null) ((View) betaSwitch.getParent()).setVisibility(View.GONE);
+        if (gitlabStatusView != null) gitlabStatusView.setVisibility(View.GONE);
         renderTagState(updateTag, null, true);
         renderUpdateSection(null, true);
         updateTag.setClickable(true);
@@ -137,6 +133,7 @@ public final class OtaController {
             // Clear any stale watcher state before we bind the new release metadata to the dialog.
             stopProgressWatcher();
             long downloadId = OtaUpdateManager.enqueueDownload(activity, info);
+            OtaWatch.remember(activity, downloadId);
             activeDownloadInfo = info;
             showProgressDialog(info, downloadId);
         } catch (Throwable t) {
@@ -267,7 +264,7 @@ public final class OtaController {
         setInstallActionsVisible(installButton, false);
         if (statusView != null) statusView.setText(R.string.ota_progress_verifying);
 
-        Uri apkUri;
+        final Uri apkUri;
         try {
             apkUri = resolveDownloadedApkUri(downloadId);
         } catch (Exception e) {
@@ -312,11 +309,16 @@ public final class OtaController {
             showInstallFailure(e.getClass().getSimpleName());
             return;
         }
-        OtaUpdateManager.installVerifiedApk(activity, downloadId, apkUri, activeDownloadInfo, (fallback, error) -> {
-            // A build that may not install by itself still offers the APK, as before.
-            if (fallback) openDownloadsFolder();
-            else showInstallFailure(error);
-        });
+        // The installation ends this process: a clip still being written would be unreadable.
+        boolean recording = RecordingService.isRunning();
+        if (recording) RecordingService.stopIfRunning(activity);
+        new Handler(Looper.getMainLooper()).postDelayed(() ->
+                OtaUpdateManager.installVerifiedApk(activity, downloadId, apkUri, activeDownloadInfo, (fallback, error) -> {
+                    if (recording) RecordingService.startIfDashcamEnabled(activity);
+                    // A build that may not install by itself still offers the APK, as before.
+                    if (fallback) openDownloadsFolder();
+                    else showInstallFailure(error);
+                }), recording ? 2500 : 0);
     }
 
     private void showInstallFailure(String reason) {
@@ -420,6 +422,7 @@ public final class OtaController {
         boolean allowBetaUpdates = UiPrefs.isBetaUpdatesEnabled(prefs);
         OtaUpdateManager.checkForUpdates(activity, allowBetaUpdates, info -> {
             lastCheckInfo = info;
+            OtaWatch.found(activity, info);
             if (settingsDialog == null || !settingsDialog.isShowing()) return;
             renderTagState(updateTag, info, false);
             renderUpdateSection(info, false);

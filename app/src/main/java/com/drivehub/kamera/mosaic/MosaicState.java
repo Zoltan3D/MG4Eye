@@ -39,6 +39,8 @@ public final class MosaicState {
     /** Seconds since the last touch or change of the view. */
     public float idle;
     public Tune tune;
+    /** Newer version waiting to be installed, or empty. */
+    public String update = "";
     public Opt.Page tunePage = Opt.Page.PROFILE;
     /** View shown next to the settings; null: the whole screen in small. */
     public TileKind tuneView;

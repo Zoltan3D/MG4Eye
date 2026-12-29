@@ -24,6 +24,7 @@
         android:paddingBottom="14dp">
 
         <LinearLayout
+            android:visibility="gone"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -81,6 +82,7 @@
 
         <TextView
             android:id="@+id/tvUpdateSourceGitlab"
+            android:visibility="gone"
             style="@style/DrivehubSettingsBodyMuted"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

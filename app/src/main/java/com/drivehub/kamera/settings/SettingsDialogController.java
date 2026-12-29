@@ -126,7 +126,7 @@ public final class SettingsDialogController {
         show();
         if (views == null) return;
         int target = 0;
-        for (int i = 0; i < views.settingsTabs.length; i++) if (views.settingsTabs[i] == (dashcam ? views.tabDashcam : views.tabSettings)) target = i;
+        for (int i = 0; i < views.settingsTabs.length; i++) if (views.settingsTabs[i] == (dashcam ? views.tabDashcam : com.drivehub.kamera.ota.OtaWatch.available().isEmpty() ? views.tabSettings : views.tabUpdate)) target = i;
         for (int i = 0; i < views.settingsTabs.length; i++) if (views.settingsTabs[i] != null && (dashcam ? i != target : views.settingsTabs[i] == views.tabDashcam)) views.settingsTabs[i].setVisibility(View.GONE);
         switchTab(target);
     }
