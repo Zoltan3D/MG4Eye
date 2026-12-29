@@ -36,7 +36,7 @@ final class TuneStore implements MosaicController.Store {
             case CLOSE_P: return bit(UiPrefs.isParkingAutoCloseOnParkEnabled(p));
             case OPEN_D: return bit(UiPrefs.isParkingAutoOpenDriveEnabled(p));
             case STAY_R: return bit(p.getBoolean(UiPrefs.KEY_PARKING_REVERSE_FOREGROUND, true));
-            case SIGNAL: return bit(UiPrefs.isOverlayOnSignalEnabled(p));
+            case SIGNAL: return !UiPrefs.isOverlayOnSignalEnabled(p) ? 0 : UiPrefs.isSignalFullView(p) ? 2 : 1;
             case SIGNAL_KMH: return UiPrefs.isLaneChangesOnlyEnabled(p) ? UiPrefs.getLaneChangeMinSpeedKmh(p) : 0;
             case SIGNAL_LATE: return Math.round(UiPrefs.getOverlayHideDelayMs(p) / 100f);
             case SIGNAL_ROUND: return UiPrefs.getTileCornerRadiusSetting(p);
@@ -60,7 +60,7 @@ final class TuneStore implements MosaicController.Store {
             case CLOSE_P: e.putBoolean(UiPrefs.KEY_PARKING_AUTO_CLOSE_ON_PARK, on); return true;
             case OPEN_D: e.putBoolean(UiPrefs.KEY_PARKING_AUTO_OPEN_DRIVE, on); return true;
             case STAY_R: e.putBoolean(UiPrefs.KEY_PARKING_REVERSE_FOREGROUND, on); return true;
-            case SIGNAL: e.putBoolean(UiPrefs.KEY_OVERLAY_ON_SIGNAL, on); return true;
+            case SIGNAL: e.putBoolean(UiPrefs.KEY_OVERLAY_ON_SIGNAL, on); if (on) e.putBoolean(UiPrefs.KEY_SIGNAL_FULL_VIEW, v == 2); return true;
             case SIGNAL_KMH: e.putBoolean(UiPrefs.KEY_LANE_CHANGES_ONLY, on); if (on) e.putInt(UiPrefs.KEY_LANE_CHANGE_MIN_SPEED_KMH, v); return true;
             case SIGNAL_LATE: e.putInt(UiPrefs.KEY_OVERLAY_HIDE_DELAY_MS, v * 100); return true;
             case SIGNAL_ROUND: e.putInt(UiPrefs.KEY_TILE_CORNER_RADIUS, v); return true;

@@ -55,6 +55,7 @@ final class TunePanel {
     int[][] cells(MosaicState m, MosaicChrome model, int width, int height, float s) {
         if (m.tuneView != null) {
             float[] st = stage(width, height, s);
+            if (whole(m)) { float h = Math.min(st[3], st[2] * 0.5f), y = st[1] + (st[3] - h) / 2, g = 10 * s, w = st[2] * 0.34f; return new int[][]{{Math.round(st[0]), Math.round(y), Math.round(w), Math.round(h)}, {Math.round(st[0] + w + g), Math.round(y), Math.round(st[2] - w - g), Math.round(h)}}; }
             if (m.tunePage == Opt.Page.SIGNAL) { float w = st[2] * 0.62f, h = st[3] * 0.66f; return new int[][]{{Math.round(st[0] + 40 * s), Math.round(st[1] + 70 * s), Math.round(w), Math.round(h)}}; }
             return new int[][]{{Math.round(st[0]), Math.round(st[1]), Math.round(st[2]), Math.round(st[3])}};
         }
@@ -65,7 +66,9 @@ final class TunePanel {
         for (int[] c : out) { c[0] += at[0]; c[1] += at[1]; }
         return out;
     }
-    static TileKind kind(MosaicState m, int cell) { return m.tuneView != null ? m.tuneView : shown(m).tile(cell); }
+    /** Indicator page with the whole screen chosen: from above and the side, next to each other. */
+    private static boolean whole(MosaicState m) { return m.tunePage == Opt.Page.SIGNAL && m.tune.get(Opt.SIGNAL) == 2; }
+    static TileKind kind(MosaicState m, int cell) { if (whole(m) && m.tuneView != null) return cell == 0 ? TileKind.TOP : TileKind.LEFT; return m.tuneView != null ? m.tuneView : shown(m).tile(cell); }
     /** Cells of the small screen: what is on show when the camera is opened by hand. */
     private static MosaicLayout shown(MosaicState m) { return m.layout; }
     private void copy(MosaicState m) {
@@ -130,7 +133,7 @@ final class TunePanel {
         boolean fr = m.french;
         int[][] cells = cells(m, model, width, height, s);
         // Everything but the live picture.
-        int[] hole = m.tuneView != null ? cells[0] : small(width, height, s);
+        int[] hole = whole(m) ? new int[]{cells[0][0], cells[0][1], cells[1][0] + cells[1][2] - cells[0][0], cells[0][3]} : m.tuneView != null ? cells[0] : small(width, height, s);
         p.fillRound(0, 0, width, hole[1], 0, BASE);
         p.fillRound(0, hole[1] + hole[3], width, height - hole[1] - hole[3], 0, BASE);
         p.fillRound(0, hole[1], hole[0], hole[3], 0, BASE);
@@ -139,6 +142,9 @@ final class TunePanel {
             model.draw(new Shifted(p, hole[0], hole[1]), mini);
             p.cornerMask(hole[0], hole[1], hole[2], hole[3], 16 * s, BASE);
             p.strokeRound(hole[0], hole[1], hole[2], hole[3], 16 * s, 2 * s, 0xFF2C3540);
+        } else if (whole(m)) {
+            p.fillRound(cells[0][0] + cells[0][2], cells[0][1], cells[1][0] - cells[0][0] - cells[0][2], cells[0][3], 0, BASE);
+            for (int[] c : cells) p.cornerMask(c[0], c[1], c[2], c[3], 16 * s, BASE);
         } else picture(p, m, cells[0], width, height, s);
 
         for (int i = 0; i < Opt.Page.values().length; i++) {
@@ -209,7 +215,7 @@ final class TunePanel {
         float[] c = control(o.kind, r, s);
         // Without what it belongs to, an option has no effect: it steps back.
         boolean idle = (o == Opt.NIGHT_POWER && !m.tune.on(Opt.NIGHT)) || (o.page == Opt.Page.PATHS && o != Opt.GUIDES && o != Opt.WASH && !m.tune.on(Opt.GUIDES)) || o == Opt.TOW_LEN && m.tune.get(Opt.TOW) != 2
-                || (o.page == Opt.Page.ZOOM && o != Opt.ZOOM_REAR && m.tune.zoomCm() == 0) || o == Opt.CLOSE_KMH && !m.tune.on(Opt.CLOSE) || o.page == Opt.Page.SIGNAL && o != Opt.SIGNAL && !m.tune.on(Opt.SIGNAL);
+                || (o.page == Opt.Page.ZOOM && o != Opt.ZOOM_REAR && m.tune.zoomCm() == 0) || o == Opt.CLOSE_KMH && !m.tune.on(Opt.CLOSE) || o.page == Opt.Page.SIGNAL && o != Opt.SIGNAL && !m.tune.on(Opt.SIGNAL) || (o == Opt.SIGNAL_ROUND || o == Opt.SIGNAL_TURN) && m.tune.get(Opt.SIGNAL) == 2;
         int text = idle ? 0xFF66727F : MosaicChrome.TEXT, accent = idle ? 0xFF46515D : m.tune.accent();
         p.fillRound(r[0], r[1], r[2], r[3], 18 * s, CARD);
         fit(p, o.label(m.french), r[0] + 22 * s, r[1] + r[3] / 2, 22 * s, (o.kind == Opt.Kind.SLIDER ? 290 * s : c[0] - r[0] - 36 * s), true, Painter.LEFT, text);

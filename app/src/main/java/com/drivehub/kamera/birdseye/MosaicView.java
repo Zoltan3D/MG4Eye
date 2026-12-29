@@ -58,6 +58,9 @@ public final class MosaicView extends FrameLayout {
     public interface Host { void close(); void settings(boolean dashcam); }
 
     private static final ScheduledThreadPoolExecutor IO = new ScheduledThreadPoolExecutor(1);
+    /** Attempts to open the cameras while pictures are missing, and once they are all there. */
+    private static final long EAGER_MS = 120, CALM_MS = 2000;
+    private static final java.util.concurrent.ExecutorService MODELS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "MosaicModel"));
     static { IO.setRemoveOnCancelPolicy(true); }
     private static final long CHROME_MS = 100, PARK_MS = 40, TOAST_MS = 3500;
 
@@ -114,6 +117,8 @@ public final class MosaicView extends FrameLayout {
             @Override public void surfaceDestroyed(SurfaceHolder holder) { surfaceReady = false; stopSource(); super.surfaceDestroyed(holder); }
         };
         gl.setEGLContextClientVersion(2);
+        // Shaders, model and textures stay ready while another app is in front.
+        gl.setPreserveEGLContextOnPause(true);
         gl.setEGLConfigChooser(new MosaicEglConfig());
         gl.setRenderer(renderer);
         gl.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
@@ -167,10 +172,13 @@ public final class MosaicView extends FrameLayout {
         android.content.SharedPreferences p = UiPrefs.getPrefs(getContext());
         renderer.orbit.invert(p.getBoolean(UiPrefs.KEY_ORBIT_INVERT_X, false), p.getBoolean(UiPrefs.KEY_ORBIT_INVERT_Y, false));
     }
+    /** Settings, videos or parking help in use: not to be closed by an indicator that goes out. */
+    public boolean busy() { return state.screen != MosaicState.Screen.CAMERAS || state.park != null || state.editing; }
     public void resumeDisplay() {
         applyOrbit();
         if (resumed) return;
         resumed = true; failed = false; renderer.error = null;
+        openedMs = SystemClock.elapsedRealtime(); renderer.firstMs = renderer.allMs = 0; timed = false;
         controller.opened();
         if (SignalService.takeLeaving()) controller.cameFromP();
         CameraHandoffController.demand("mosaic", true);
@@ -309,6 +317,7 @@ public final class MosaicView extends FrameLayout {
             if (lastContext != renderer.contextGeneration) { lastContext = renderer.contextGeneration; failed = false; }
             if (renderer.error != null && !failed) { failed = true; Log.e("Mosaic", "Renderer failed: " + renderer.error); stopSource(); }
             if (surfaceReady && !blocked && !failed) startSource();
+            if (!timed && renderer.allMs != 0) { timed = true; com.drivehub.kamera.dev.DevRuntimeLog.add("Ouverture", "première image " + (renderer.firstMs - openedMs) + " ms, quatre caméras " + (renderer.allMs - openedMs) + " ms" + (RecordingService.isRunning() ? ", dashcam en marche" : "")); }
             boolean live = SystemClock.elapsedRealtime() - renderer.lastDrawElapsedMs <= 500 && source.ready;
             CameraHandoffController.ready("mosaic", live && !blocked && !failed && renderer.freshMask != 0, handoff);
             state.cameras = live ? renderer.displayMask : 0;
@@ -423,6 +432,8 @@ public final class MosaicView extends FrameLayout {
     }
 
     // ---- cameras ----
+    private long openedMs;
+    private boolean timed;
     private void startSource() {
         if (!surfaceReady || blocked || task != null && !task.isDone()) return;
         handoff = CameraHandoffController.generation();
@@ -431,15 +442,33 @@ public final class MosaicView extends FrameLayout {
         renderer.invalidateFrames();
         CalibrationStore store = CalibrationStore.get(getContext());
         String[] used = {null};
+        MosaicRenderer.Surroundings known = MosaicRenderer.ready();
+        if (known != null) {
+            renderer.setSurroundings(known);
+            source.ready = true;
+            gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        }
+        long[] nextMs = {0}, nextCalibrationMs = {0};
         if (!modelRequested) {
             modelRequested = true;
-            IO.execute(() -> {
+            MODELS.execute(() -> {
                 try { renderer.setModel(RivelaAssets.model(getContext().getAssets())); }
                 catch (Exception | OutOfMemoryError error) { modelRequested = false; Log.w("Mosaic", "Car model unavailable, cameras keep working", error); }
             });
         }
         task = IO.scheduleWithFixedDelay(() -> {
             if (generation != token || !source.active) return;
+            long now = SystemClock.elapsedRealtime();
+            if (now < nextMs[0]) return;
+            nextMs[0] = now + (renderer.displayMask == 15 ? CALM_MS : EAGER_MS);
+            // Cameras first: whatever else has to be worked out goes on while they start.
+            // One failing camera must not stop the others.
+            for (int i = 0; i < 4 && generation == token && source.active; i++) {
+                try { BirdseyeNative.attach(source.owner, i); }
+                catch (RuntimeException error) { Log.w("Mosaic", "Camera " + i, error); }
+            }
+            if (used[0] != null && now < nextCalibrationMs[0]) return;
+            nextCalibrationMs[0] = now + CALM_MS;
             try {
                 BirdseyeCalibration calibration = store.loadVehicle();
                 if (!calibration.sha256.equals(used[0])) {
@@ -455,12 +484,7 @@ public final class MosaicView extends FrameLayout {
                 if (used[0] == null) calibrationMissing = true;
                 Log.w("Mosaic", "Calibration: " + error.getMessage());
             }
-            // One failing camera must not stop the others.
-            for (int i = 0; i < 4 && generation == token && source.active; i++) {
-                try { BirdseyeNative.attach(source.owner, i); }
-                catch (RuntimeException error) { Log.w("Mosaic", "Camera " + i, error); }
-            }
-        }, 0, 2, TimeUnit.SECONDS);
+        }, 0, EAGER_MS, TimeUnit.MILLISECONDS);
     }
     private void stopSource() {
         generation++;
@@ -557,7 +581,7 @@ public final class MosaicView extends FrameLayout {
         switch (hit.action) {
             case CLOSE: host.close(); return;
             case SETTINGS: controller.openTune(state.tunePage); break;
-            case TUNE_PAGE: controller.back(); plan(); host.settings(false); return;
+            case TUNE_PAGE: host.settings(Opt.Page.values()[hit.index] == Opt.Page.DASHCAM); return;
             case DASHCAM: host.settings(true); return;
             case TRAILER: com.drivehub.kamera.tow.TrailerRuntime.resetAligned(); state.trailerAsks = false; break;
             case SAVE_EVENT:

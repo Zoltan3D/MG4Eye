@@ -46,7 +46,7 @@ public enum Opt {
     OPEN_NEAR(Page.OPENING, Kind.SLIDER, "Ouvrir si un obstacle est devant à", "Open when something is ahead at", 0, 0, 120, 10, "cm0", "", "", TileKind.FRONT),
     STAY_R(Page.OPENING, Kind.SWITCH, "Rester devant les autres applis en R", "Stay on top of other apps in R", 1, 0, 1, 1, "", "", "", null),
 
-    SIGNAL(Page.SIGNAL, Kind.SWITCH, "Petite fenêtre au clignotant", "Small window when indicating", 1, 0, 1, 1, "", "", "", TileKind.LEFT),
+    SIGNAL(Page.SIGNAL, Kind.CHOICE, "Au clignotant", "When indicating", 2, 0, 2, 1, "", "Rien|Petite fenêtre|360 + côté", "Nothing|Small window|360 + side", TileKind.LEFT),
     SIGNAL_KMH(Page.SIGNAL, Kind.SLIDER, "Seulement au-dessus de", "Only above", 0, 0, 130, 5, "kmh0", "", "", TileKind.LEFT),
     SIGNAL_LATE(Page.SIGNAL, Kind.SLIDER, "Reste affichée après", "Stays afterwards", 0, 0, 30, 5, "s", "", "", TileKind.LEFT),
     SIGNAL_ROUND(Page.SIGNAL, Kind.SLIDER, "Coins arrondis", "Rounded corners", 3, 0, 10, 1, "", "", "", TileKind.LEFT),
@@ -55,7 +55,9 @@ public enum Opt {
     public enum Kind { CHOICE, SWITCH, SLIDER, COLOR }
     public enum Page {
         PROFILE("Profils", "Profiles"), SCREEN("Écran", "Screen"), PICTURE("Image", "Picture"), PATHS("Trajectoires", "Paths"), MARKS("Repères", "Marks"),
-        ZOOM("Zoom auto", "Auto zoom"), KERB("Trottoir", "Kerb"), OPENING("Ouverture", "Opening"), SIGNAL("Clignotants", "Indicators"), OTHER("Système", "System");
+        ZOOM("Zoom auto", "Auto zoom"), KERB("Trottoir", "Kerb"), OPENING("Ouverture", "Opening"), SIGNAL("Clignotants", "Indicators"), DASHCAM("Dashcam", "Dashcam"), OTHER("Système", "System");
+        /** Pages of their own, opened on top of this screen. */
+        public boolean apart() { return this == DASHCAM || this == OTHER; }
         public final String fr, en;
         Page(String fr, String en) { this.fr = fr; this.en = en; }
         public String label(boolean french) { return french ? fr : en; }

@@ -1142,6 +1142,7 @@ public class SignalService extends Service {
             inst.parkClose.viewStopped(MainActivity.foregroundCameraViewId());
             inst.cancelParkingAutomation("manual close");
             inst.reverseLaunch.dismiss();
+            inst.signalDismissed = sideSignalOnScreen();
         }
     }
 
@@ -1243,6 +1244,32 @@ public class SignalService extends Service {
         return true;
     }
 
+    /** The driver closed the screen while indicating: not again before the next time. */
+    private boolean signalDismissed;
+    private boolean openForSignal(CameraIndex side) {
+        if (!UiPrefs.isSignalFullView(UiPrefs.getPrefs(this))) return false;
+        OverlayService.hideOverlay(this);
+        if (signalDismissed) return true;
+        try { startActivity(MainActivity.showSignalIntent(this, side.getVideoIndex())); }
+        catch (RuntimeException error) { Log.w(TAG, "Indicator view", error); return false; }
+        return true;
+    }
+    public static boolean sideSignalOnScreen() {
+        SignalService inst = sInstance;
+        if (inst == null) return false;
+        TurnSignal lamp = TurnSignal.fromValue(inst.currentLamp);
+        return (lamp == TurnSignal.LEFT || lamp == TurnSignal.RIGHT) && !inst.signalDismissed;
+    }
+    public static void parkFromSignal() {
+        SignalService inst = sInstance;
+        if (inst != null && inst.isParkingAutomationReady()) inst.openAutomaticParking(CameraIndex.REAR, "R while indicating");
+    }
+    /** The screen goes to the background: same as closed for whatever would bring it back in R. */
+    public static void onMainCameraLeft() {
+        SignalService inst = sInstance;
+        if (inst != null && inst.reverseForeground != null) inst.reverseForeground.dismiss("camera finished");
+    }
+
     private void updateOverlayDecisionForCameraAccess() {
         if (currentGear == 1) parkedSinceDrive = true;
         else if (parkedSinceDrive) { mainHandler.removeCallbacks(drivingCheck); mainHandler.postDelayed(drivingCheck, 1000); }
@@ -1254,6 +1281,7 @@ public class SignalService extends Service {
         final DigitalRearviewPolicy.Outputs rearview = rearviewOutputs();
         updateIpkRearview(rearview);
         final TurnSignal signal = TurnSignal.fromValue(currentLamp);
+        if (signal != TurnSignal.LEFT && signal != TurnSignal.RIGHT) signalDismissed = false;
         refreshLaneChangeSpeedMonitoring(signal);
         final boolean laneChangeSpeedEligible = isSignalAllowedAtCurrentSpeed();
 
@@ -1358,6 +1386,7 @@ public class SignalService extends Service {
         currentMode = nextMode;
         mainHandler.removeCallbacks(hideRunnable);
         if ((nextMode == 1 || nextMode == 2) && openForLeaving(nextMode == 1 ? CameraIndex.LEFT : CameraIndex.RIGHT)) return;
+        if ((nextMode == 1 || nextMode == 2) && openForSignal(nextMode == 1 ? CameraIndex.LEFT : CameraIndex.RIGHT)) { markOverlayShownNow(); return; }
         if (nextMode == 1) {
             markOverlayShownNow();
             OverlayService.showOverlay(this, CameraIndex.LEFT.getVideoIndex());

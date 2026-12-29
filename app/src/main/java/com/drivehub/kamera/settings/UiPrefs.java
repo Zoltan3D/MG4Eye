@@ -150,6 +150,8 @@ public final class UiPrefs {
 
     public static final String KEY_SIGNAL_ENHANCED_PREVIEW = "signalEnhancedPreview";
     public static final String KEY_OVERLAY_ON_SIGNAL = "overlayOnSignal";
+    /** With the indicator: the whole camera screen instead of the small window. */
+    public static final String KEY_SIGNAL_FULL_VIEW = "signalFullView";
     public static final String KEY_LANE_CHANGES_ONLY = "laneChangesOnly";
     public static final String KEY_LANE_CHANGE_MIN_SPEED_KMH = "laneChangeMinSpeedKmh";
     public static final String KEY_OVERLAY_ROTATE_TO_DRIVING_DIRECTION = "overlayRotateToDrivingDirection";
@@ -248,6 +250,8 @@ public final class UiPrefs {
     public static boolean isOverlayOnSignalEnabled(SharedPreferences prefs) {
         return prefs.getBoolean(KEY_OVERLAY_ON_SIGNAL, true);
     }
+
+    public static boolean isSignalFullView(SharedPreferences prefs) { return prefs.getBoolean(KEY_SIGNAL_FULL_VIEW, true); }
 
     public static boolean isLaneChangesOnlyEnabled(SharedPreferences prefs) {
         return prefs.getBoolean(KEY_LANE_CHANGES_ONLY, false);

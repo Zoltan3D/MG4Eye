@@ -106,7 +106,7 @@ public class TuneTest {
         MosaicChrome chrome = new MosaicChrome();
         chrome.size(1780, 640);
         for (Opt.Page page : Opt.Page.values()) {
-            if (page == Opt.Page.OTHER) continue;
+            if (page.apart()) continue;
             c.openTune(page);
             java.util.Set<Integer> found = new java.util.HashSet<>();
             boolean back = false, undo = false;

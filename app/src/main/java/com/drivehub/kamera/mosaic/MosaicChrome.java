@@ -277,7 +277,7 @@ public final class MosaicChrome {
         for (int i = 0; i < rail.length; i++) {
             if (rail[i] == null) continue;
             float[] k = key(i);
-            float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2 - 13 * s;
+            float cx = k[0] + k[2] / 2, cy = k[1] + k[3] / 2 - (rail[i] == Action.DASHCAM ? 19 : 13) * s;
             boolean on = rail[i] == Action.KERB && m.scene == MosaicScene.KERB || rail[i] == Action.DONE || rail[i] == Action.RESET && m.sure || rail[i] == Action.PARK && m.park != null || rail[i] == Action.GLASS && m.glass > 0 || rail[i] == Action.FLAT && m.replayFlat || rail[i] == Action.PHONE && !m.phone.isEmpty();
             boolean off = rail[i] == Action.ARRANGE && !m.canEdit || rail[i] == Action.UNDO && !m.canUndo;
             p.fillRound(k[0], k[1], k[2], k[3], 22 * s, on ? accent : KEY);
@@ -320,6 +320,11 @@ public final class MosaicChrome {
             }
             String word = word(rail[i], m);
             float size = 19 * s, wide = p.measure(word, size, true);
+            if (rail[i] == Action.DASHCAM) {
+                int gap = word.indexOf(' ');
+                for (int j = 0; j < 2; j++) p.text(j == 0 ? word.substring(0, gap) : word.substring(gap + 1), cx, k[1] + k[3] + (j * 17 - 29) * s, 17 * s, true, Painter.CENTER, ink);
+                continue;
+            }
             if (wide > k[2] - 8 * s) size *= (k[2] - 8 * s) / wide;
             p.text(word, cx, k[1] + k[3] - 17 * s, size, true, Painter.CENTER, ink);
         }
@@ -332,7 +337,7 @@ public final class MosaicChrome {
             case CLOSE: return fr ? "Fermer" : "Close";
             case BACK: return fr ? "Retour" : "Back";
             case VIDEOS: return "Dashcam";
-            case DASHCAM: return fr ? "Réglages" : "Settings";
+            case DASHCAM: return fr ? "Réglages dashcam" : "Dashcam settings";
             case KERB: return fr ? "Trottoir" : "Kerb";
             case PARK: return m.park != null ? fr ? "Arrêter" : "Stop" : fr ? "Se garer" : "Park";
             case ARRANGE: return fr ? "Organiser" : "Arrange";

@@ -69,8 +69,12 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
     public static Intent showCameraIntent(Context context, int videoIndex) {
         return new Intent(context, MainActivity.class).setAction(ACTION_SHOW_CAMERA)
                 .putExtra(SignalService.EXTRA_CAMERA_INDEX,videoIndex)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_NO_ANIMATION);
     }
+    private static final String EXTRA_SIGNAL_VIEW = "signalView";
+    /** Opened by the indicator and closed with it. A screen that was already open stays the driver's. */
+    private boolean signalView;
+    public static Intent showSignalIntent(Context context, int videoIndex) { return showCameraIntent(context, videoIndex).putExtra(EXTRA_SIGNAL_VIEW, true); }
 
     public static Intent showAutomaticParkingIntent(Context context, int videoIndex, String session) {
         return showCameraIntent(context, videoIndex).putExtra(SignalService.EXTRA_PARKING_SESSION, session);
@@ -83,6 +87,8 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
             if (previewResumed && parkingSession != null && parkingSession.equals(session)
                     && SignalService.closeAutomaticParkingSession(session)) {
                 parkingSession = null;
+                // Still indicating: the screen goes when the indicator does.
+                if (SignalService.sideSignalOnScreen() && UiPrefs.isSignalFullView(UiPrefs.getPrefs(MainActivity.this))) { signalView = true; return; }
                 finishMainView();
             }
         }
@@ -122,7 +128,8 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
         String nextSession = ACTION_SHOW_CAMERA.equals(intent.getAction())
                 ? intent.getStringExtra(SignalService.EXTRA_PARKING_SESSION) : null;
         // A delayed automatic launch must not take ownership of a manual view.
-        if (wasVisible && parkingSession == null) nextSession = null;
+        if (wasVisible && parkingSession == null && !signalView) nextSession = null;
+        signalView = nextSession == null && intent.getBooleanExtra(EXTRA_SIGNAL_VIEW, false) && (!wasVisible || signalView);
         if (parkingSession != null && !parkingSession.equals(nextSession))
             SignalService.onParkingActivityStopped(parkingSession, false);
         parkingSession = nextSession;
@@ -141,6 +148,16 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
                 ||ACTION_SHOW_CAMERA.equals(intent.getAction())&&!intent.hasExtra(SignalService.EXTRA_PARKING_SESSION));
     }
 
+    /**
+     * Out of the way but kept: the next opening finds everything ready. Only a system that refuses to put the task
+     * in the background gets the old way.
+     */
+    private void leaveScreen() {
+        signalView = false;
+        SignalService.onMainCameraLeft();
+        if (!moveTaskToBack(true)) finishAndRemoveTask();
+    }
+
     private void finishMainView() {
         if (exitFrame != null || isFinishing()) return;
         endParkCloseView();
@@ -148,10 +165,10 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
         settingsDialog.dismiss();
         if (!previewResumed || UiPrefs.isOemCameraAccessBlocked(UiPrefs.getPrefs(this))
                 || CameraProbe.isOemCameraAccessBlocked()) {
-            finishAndRemoveTask();
+            leaveScreen();
             return;
         }
-        exitFrame = new CameraExitFrame(mosaic, this::finishAndRemoveTask);
+        exitFrame = new CameraExitFrame(mosaic, this::leaveScreen);
         mosaic.prepareForClose(exitFrame::capture);
         exitFrame.start();
     }
@@ -259,6 +276,12 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
             if (intent == null) return;
             if (!SignalService.ACTION_ROUTE_CAMERA.equals(intent.getAction())) return;
             int idx = intent.getIntExtra(SignalService.EXTRA_CAMERA_INDEX, currentVideoIndex);
+            if (signalView && idx == CameraIndex.FRONT.getVideoIndex()) {
+                if (settingsDialog.isOpen() || mosaic != null && mosaic.busy()) signalView = false;
+                else { finishMainView(); return; }
+            }
+            // Indicating and then reversing is parking: from here on it closes like the parking view.
+            if (signalView && idx == CameraIndex.REAR.getVideoIndex()) SignalService.parkFromSignal();
             if (idx == currentVideoIndex) return;
             currentVideoIndex = idx;
             if (mosaic != null) mosaic.setRoutedCamera(idx);
@@ -346,6 +369,7 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
         getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
             @Override public void handleOnBackPressed(){if(mosaic==null||!mosaic.back())closeFromUser();}
         });
+        signalView = savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_SIGNAL_VIEW, false);
         applyCameraIntent(getIntent());
         EdgeToEdge.enable(this);
         UiPrefs.migrateLegacyPrefsIfNeeded(this);
@@ -485,6 +509,8 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
     protected void onResume() {
         SignalService.traceCameraEvent("MainActivity onResume");
         super.onResume();
+        // Back before the previous closing was over: no old still over the live picture.
+        if (exitFrame != null) { exitFrame.clear(); exitFrame = null; }
         previewResumed = true; stoppedForLauncher = false;
         ParkClosePolicy.Request pending = SignalService.pendingParkClose(parkCloseViewId);
         if (pending != null && closeOnPark(pending.viewId, pending.transition)) return;
@@ -573,6 +599,8 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
     protected void onStop() {
         SignalService.traceCameraEvent("MainActivity onStop");
         super.onStop();
+        if (exitFrame != null) { exitFrame.clear(); exitFrame = null; }
+        if (!isChangingConfigurations()) signalView = false;
         sMainVisible = false; stoppedForLauncher = true;
         sSettingsDialogOpen = false;
         boolean retainReverseSession=SignalService.retainReverseSession(this);

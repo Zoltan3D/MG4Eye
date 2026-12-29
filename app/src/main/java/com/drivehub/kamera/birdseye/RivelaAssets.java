@@ -42,6 +42,8 @@ public final class RivelaAssets {
             IO.execute(()->{
                 WarmupResult result=warm(assets,()->{
                     BirdseyeCalibration calibration = store.loadVehicle();
+                    // The camera screen first: it has to be there at once.
+                    MosaicRenderer.prepare(calibration);
                     AdvancedWheelProjection.prewarm(context, calibration);
                     return calibration;
                 });

@@ -68,6 +68,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     private static final float[] FOG = {0.075f, 0.086f, 0.106f}, HAZE = {0.30f, 0.335f, 0.375f}, ZENITH = {0.19f, 0.22f, 0.26f};
 
     private final Frames frames;
+    /** When the first and all four pictures were drawn since the last opening. */
+    volatile long firstMs, allMs;
     private final ByteBuffer upload = ByteBuffer.allocateDirect(720 * 480 * 2).order(ByteOrder.nativeOrder());
     private final long[] capturedUs = new long[4];
     private final int[] textures = new int[5];
@@ -209,7 +211,15 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     public void invalidateFrames() { resetGeneration++; freshMask = 0; displayMask = 0; }
 
     /** Worker thread: both ground surfaces for one calibration. */
-    public static Surroundings prepare(BirdseyeCalibration calibration) { return new Surroundings(calibration); }
+    private static volatile Surroundings prepared;
+    private static String preparedFor;
+    /** Worked out once per calibration, usually at start-up, and kept for every later opening. */
+    public static synchronized Surroundings prepare(BirdseyeCalibration calibration) {
+        if (prepared == null || !calibration.sha256.equals(preparedFor)) { prepared = new Surroundings(calibration); preparedFor = calibration.sha256; }
+        return prepared;
+    }
+    /** What an earlier opening or the start-up left ready, or null. */
+    static Surroundings ready() { return prepared; }
     public void setSurroundings(Surroundings prepared) { surroundings = prepared; invalidateFrames(); }
 
     @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
@@ -300,6 +310,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             GLES20.glDisable(GLES20.GL_SCISSOR_TEST);
             GlPrograms.check();
             freshMask = fresh; displayMask = visible;
+            if (firstMs == 0 && visible != 0) firstMs = SystemClock.elapsedRealtime();
+            if (allMs == 0 && visible == 15) allMs = SystemClock.elapsedRealtime();
             renderedFrames++;
             lastDrawElapsedMs = SystemClock.elapsedRealtime();
         } catch (RuntimeException e) { error = String.valueOf(e.getMessage()); freshMask = displayMask = 0; }

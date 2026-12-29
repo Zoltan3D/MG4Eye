@@ -61,6 +61,7 @@ public:
                                                     : (topField == topStackedFirst ? 0 : FIELD) + y / 2;
             std::memcpy(slot.pixels.data() + y * STRIDE, data + row * stride, STRIDE);
         }
+        calmFields(slot.pixels.data());
         slot.info = {capturedUs, sequence};
         {
             std::lock_guard<std::mutex> lock(exchange_);
@@ -99,6 +100,30 @@ public:
         std::memcpy(destination, slots_[reading_].pixels.data(), BYTES);
         info = current;
         return !stopped_.load();
+    }
+
+    // The two fields are 1/50 s apart, so whatever moves gets the teeth of a comb. Where a line of the second
+    // field sticks out from both neighbours of the first the same way, it is replaced by their mean; a still
+    // picture keeps its full height.
+    static void calmFields(uint8_t *pixels)
+    {
+        constexpr int TEETH = 10;
+        for (int y = 1; y + 1 < HEIGHT; y += 2)
+        {
+            uint8_t *line = pixels + y * STRIDE;
+            const uint8_t *above = line - STRIDE, *below = line + STRIDE;
+            for (int x = 0; x < STRIDE; x += 4)
+            {
+                // UYVY: two brightness samples share their colour, so they are judged together.
+                const int a = above[x + 1] + above[x + 3], b = line[x + 1] + line[x + 3], c = below[x + 1] + below[x + 3];
+                const int up = b - a, down = b - c;
+                const bool comb = (up > 2 * TEETH && down > 2 * TEETH) || (up < -2 * TEETH && down < -2 * TEETH);
+                if (!comb)
+                    continue;
+                for (int k = 0; k < 4; ++k)
+                    line[x + k] = static_cast<uint8_t>((above[x + k] + below[x + k] + 1) / 2);
+            }
+        }
     }
 
     void stop()

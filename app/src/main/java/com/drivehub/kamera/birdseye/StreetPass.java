@@ -17,7 +17,7 @@ final class StreetPass {
     static final int STRIDE = 7;
     /** Flat ground beside the car, radius of the bend, steepest angle, height at which the picture ends. */
     static final double SIDE_FLAT = 900, SIDE_BEND = 700, SIDE_ANGLE = 66, SIDE_TOP = 2300;
-    static final double END_FLAT = 3600, END_BEND = 3200, END_ANGLE = 40, END_TOP = 3300;
+    static final double END_FLAT = 6000, END_BEND = 2600, END_ANGLE = 60, END_TOP = 3300;
 
     /** GLSL ES wants a decimal point in every number. */
     private static String number(double v) { int n = (int) Math.round(v * 10000); return n / 10000 + "." + String.valueOf(10000 + n % 10000).substring(1); }
@@ -42,7 +42,7 @@ final class StreetPass {
             + "vec2 bent=vec2(min(a.x," + number(SIDE_FLAT) + ")+side.x,min(a.y,ef)+end.x);"
             + "vec2 at=mix(a,bent,vec2(fs,fe));float hs=side.y*fs,he=end.y*fe;"
             + "vec3 p=vec3(uCar.xy+sign(o)*(at+uCar.zw),-length(vec2(hs,he)));"
-            + "float seen=(1.0-smoothstep(" + number(SIDE_TOP * 0.72) + "," + number(SIDE_TOP) + ",hs))*(1.0-smoothstep(" + number(END_TOP * 0.72) + "," + number(END_TOP) + ",he))*(1.0-smoothstep(6200.0,9800.0,aFlat.z));"
+            + "float seen=(1.0-smoothstep(" + number(SIDE_TOP * 0.72) + "," + number(SIDE_TOP) + ",hs))*(1.0-smoothstep(" + number(END_TOP * 0.72) + "," + number(END_TOP) + ",he))*(1.0-smoothstep(8200.0,10800.0,aFlat.z));"
             + "vec3 l=lens(p,uX[0],uY[0],uZ[0],uF[0],uK[0]),r=lens(p,uX[1],uY[1],uZ[1],uF[1],uK[1]),"
             + "f=lens(p,uX[2],uY[2],uZ[2],uF[2],uK[2]),b=lens(p,uX[3],uY[3],uZ[3],uF[3],uK[3]);"
             + "t0=l.xy;t1=r.xy;t2=f.xy;t3=b.xy;g=p.xy;"

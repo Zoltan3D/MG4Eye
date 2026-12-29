@@ -120,7 +120,7 @@ public final class MosaicController {
         if (h.action != MosaicChrome.Action.RESET && h.action != MosaicChrome.Action.TUNE_RESET) state.sure = false;
         switch (h.action) {
             case TUNE_PAGE:
-                if (Opt.Page.values()[h.index] == Opt.Page.OTHER) return false;
+                if (Opt.Page.values()[h.index].apart()) return false;
                 openTune(Opt.Page.values()[h.index]); return true;
             case TUNE_SET:
                 Opt o = Opt.values()[h.index];

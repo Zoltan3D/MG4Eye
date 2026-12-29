@@ -7,7 +7,7 @@ int main() {
     constexpr int STRIDE = 1488;
     std::vector<uint8_t> source(STRIDE * 480, 0xEE), output(BirdseyeMailbox::BYTES, 0xCC);
     for (int y=0; y<480; ++y) for (int x=0; x<1440; ++x)
-        source[y*STRIDE+x] = static_cast<uint8_t>((y*7+x)%251);
+        source[y*STRIDE+x] = static_cast<uint8_t>(100+(y*7+x)%9); // too flat to be taken for a moving edge
     const auto original = source;
     const BirdseyeMailbox::Layout layouts[] = {BirdseyeMailbox::Layout::STACKED_TOP_FIRST,
         BirdseyeMailbox::Layout::STACKED_BOTTOM_FIRST, BirdseyeMailbox::Layout::WOVEN};
@@ -43,6 +43,17 @@ int main() {
         mailbox.stop();assert(mailbox.capturedUs()==0);
         assert(!mailbox.copy(output.data(),output.size(),0,info));
         assert(!mailbox.submit(source.data(),720,480,STRIDE,layout,1120000,8));
+    }
+    // A bright bar that moved between the two fields: no teeth left, and the first field untouched.
+    {
+        std::vector<uint8_t> bar(1440*480,128);
+        for(int f=0;f<2;++f)for(int r=0;r<240;++r)for(int x=0;x<720;++x)
+            bar[(f*240+r)*1440+x*2+1]=(x>100+f*40&&x<220+f*40)?230:90;
+        BirdseyeMailbox moving;BirdseyeMailbox::Info info;
+        assert(moving.submit(bar.data(),720,480,1440,layouts[0],1000000,1));
+        assert(moving.copy(output.data(),output.size(),0,info));
+        for(int y=0;y<480;++y)for(int x=0;x<720;++x)
+            if(y<479||y%2==0)assert(output[y*1440+x*2+1]==((x>100&&x<220)?230:90)||x==100||x==220||x==101||x==219);
     }
     // The native mailbox must not halve a 25 fps input with a 50 ms minimum interval.
     BirdseyeMailbox camera25fps;
