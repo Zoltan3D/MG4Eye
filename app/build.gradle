@@ -14,8 +14,8 @@ android {
         applicationId "fr.zoltan3d.mg4eye"
         minSdk 28
         targetSdk 36
-        versionCode 7
-        versionName "0.3.2"
+        versionCode 8
+        versionName "0.3.3"
         buildConfigField "boolean", "IS_BETA", "true"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

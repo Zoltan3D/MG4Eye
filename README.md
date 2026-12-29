@@ -2,7 +2,7 @@
 
 Application caméra 360° et dashcam pour la MG4 Electric (écran d'origine, Android 9). Gratuite et ouverte, sans lien avec MG ou SAIC.
 
-**État : version de développement. La 0.2.1 tourne dans une MG4 Luxury ; les nouveautés de la 0.3.2 n'ont été essayées que dans le simulateur.**
+**État : version de développement. La 0.2.1 tourne dans une MG4 Luxury ; les nouveautés de la 0.3.3 n'ont été essayées que dans le simulateur.**
 
 - Une seule app pour les vues et la dashcam : plus de passage de relais entre deux apps.
 - Vue de dessus, 3D, avant, arrière, côtés et trottoir, dans des cases que l'on réorganise en P.

@@ -346,7 +346,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         previousMs = now;
         double kmh = still ? crawlKmh : speedKmh;
         nowKmh = kmh; nowSeconds = seconds;
-        rolling = (rolling + kmh / 3.6 * seconds / 0.35) % (2 * Math.PI);
+        rolling = WheelRoll.next(rolling, kmh, seconds);
         WheelSteering.Angles angles = steering.angles();
         WheelGuides.Direction direction = angles.guidanceDirection == null ? WheelGuides.Direction.REVERSE : angles.guidanceDirection;
         boolean cameraReady = (recent & (direction == WheelGuides.Direction.FORWARD ? 4 : 8)) != 0;
