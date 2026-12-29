@@ -19,19 +19,22 @@ final class MosaicShaders {
             + "uniform sampler2D tex0,tex1,tex2,tex3;uniform vec4 uLive,uGain,uCar;uniform float uBodyMask,uKeep,uShade,uNight,uHatch;uniform vec3 uFog;"
             + "varying vec2 t0,t1,t2,t3,g;varying vec4 w;\n"
             + PackedUyvyShader.SAMPLING + BirdseyeRearMask.GLSL + LIFT
-            + "void main(){vec4 k=max(w,vec4(0.0))*uLive;vec2 s=vec2(720.0,480.0);"
+            + "void main(){"
+            // Metres keep the distance inside mediump range.
+            + "vec2 q=(abs(g-uCar.xy)-uCar.zw)*0.001+0.30;"
+            + "float d=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-0.30;"
+            // Haze belongs to the distance, never to the gap under the bumper.
+            + "vec3 fog=mix(vec3(0.075,0.086,0.106),uFog,smoothstep(0.4,1.6,d));"
+            + "vec4 k=max(w,vec4(0.0))*uLive;vec2 s=vec2(720.0,480.0);"
             + "if(uBodyMask>0.5)k.w*=rearBodyVisibility(t3*s);"
             + "vec3 c=vec3(0.0);float sum=dot(k,vec4(1.0));"
             + "if(k.x>0.002)c+=k.x*uGain.x*camera(tex0,t0*s);"
             + "if(k.y>0.002)c+=k.y*uGain.y*camera(tex1,t1*s);"
             + "if(k.z>0.002)c+=k.z*uGain.z*camera(tex2,t2*s);"
             + "if(k.w>0.002)c+=k.w*uGain.w*camera(tex3,t3*s);"
-            + "c=sum>0.004?c/sum:uFog;float seen=min(1.0,sum);c=mix(uFog,uKeep>0.5?c:lift(c),seen);"
+            + "c=sum>0.004?c/sum:fog;float seen=min(1.0,sum);c=mix(fog,uKeep>0.5?c:lift(c),seen);"
             // Filling the memory of the ground: only what a camera really sees.
             + "if(uKeep>0.5){if(seen<0.6)discard;gl_FragColor=vec4(c,1.0);return;}"
-            // Metres keep the distance inside mediump range.
-            + "vec2 q=(abs(g-uCar.xy)-uCar.zw)*0.001+0.30;"
-            + "float d=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-0.30;"
             + "c*=1.0-uShade*(1.0-smoothstep(-0.10,0.34,d));"
             // Stripes every 24 cm where no camera has a picture.
             + "if(uHatch>0.5&&seen<0.5&&d>0.02){float s=fract((g.x+g.y)*0.001*4.0);c=mix(vec3(0.10,0.115,0.135),vec3(0.46,0.49,0.53),step(0.5,s));}"

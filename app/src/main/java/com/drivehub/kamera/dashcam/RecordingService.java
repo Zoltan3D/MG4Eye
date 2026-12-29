@@ -84,7 +84,7 @@ public class RecordingService extends Service {
     private static final String ERROR_GRID_STOP_TIMEOUT = "grid stop timeout";
     private static final String ERROR_USB_STORAGE = "usb storage unavailable";
 
-    private static final String KEY_STATUS = "recordingStatus";
+    public static final String KEY_STATUS = "recordingStatus";
     private static final String KEY_ACTIVE_CAMERAS = "recordingActiveCameras";
     private static final String KEY_TOTAL_CAMERAS = "recordingTotalCameras";
     private static final String KEY_LAST_ERROR = "recordingLastError";
@@ -156,14 +156,6 @@ public class RecordingService extends Service {
     private final ExecutorService supervisor = Executors.newSingleThreadExecutor();
     private final AtomicBoolean supervising = new AtomicBoolean();
     private BroadcastReceiver shutdownReceiver;
-    private StatusIconOverlay statusIcon;
-    private final SharedPreferences.OnSharedPreferenceChangeListener iconPreferenceListener = (prefs, key) -> {
-        if ("dashcamStatusIcon".equals(key) && statusIcon != null)
-            statusIcon.update(prefs.getBoolean(key, false) ? prefs.getString(KEY_STATUS, STATUS_OFF) : null);
-        if ((UiPrefs.KEY_DASHCAM_STATUS_ICON_X.equals(key)
-                || UiPrefs.KEY_DASHCAM_STATUS_ICON_Y.equals(key)) && statusIcon != null)
-            statusIcon.reposition();
-    };
     private long remaining(long deadline) { return Math.max(0, deadline - SystemClock.elapsedRealtime()); }
 
     private Thread recordingWorker(Runnable work, String name) {
@@ -772,8 +764,6 @@ public class RecordingService extends Service {
             }
         }
         restoreEventState();
-        statusIcon = new StatusIconOverlay(this);
-        prefs().registerOnSharedPreferenceChangeListener(iconPreferenceListener);
         mainHandler.post(superviseTick);
         shutdownReceiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
@@ -1930,7 +1920,6 @@ public class RecordingService extends Service {
         }
 
         if (surveillanceSession == null) updateDashcamOverlayState(status, lastError);
-        if (statusIcon != null) statusIcon.update(prefs().getBoolean("dashcamStatusIcon", false) ? status : null);
 
         Intent intent = new Intent(ACTION_STATUS_CHANGED);
         intent.setPackage(getPackageName());
@@ -2143,8 +2132,6 @@ public class RecordingService extends Service {
         mainHandler.removeCallbacks(superviseTick);
         mainHandler.removeCallbacks(surveillanceDeadline);
         supervisor.shutdown();
-        prefs().unregisterOnSharedPreferenceChangeListener(iconPreferenceListener);
-        if (statusIcon != null) statusIcon.hide();
         if (shutdownReceiver != null) unregisterReceiver(shutdownReceiver);
         stopRequested = true;
         cancelPendingErrorOverlay();

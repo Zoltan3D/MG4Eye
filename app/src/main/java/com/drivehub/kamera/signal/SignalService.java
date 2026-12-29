@@ -527,6 +527,9 @@ public class SignalService extends Service {
         super.onCreate();
         sInstance = this;
         mainHandler.postDelayed(usbCheck, 20_000);
+        recordingDot = new com.drivehub.kamera.dashcam.StatusIconOverlay(this);
+        UiPrefs.getPrefs(this).registerOnSharedPreferenceChangeListener(dotListener);
+        updateRecordingDot();
         shortcuts = new OemShortcutController(this, mainHandler, this::readForegroundActivity);
         trailerRuntime=new com.drivehub.kamera.tow.TrailerRuntime(this);
         reverseForeground=new ReverseForegroundController(this,mainHandler,
@@ -766,6 +769,17 @@ public class SignalService extends Service {
             }
         };
         prefs.registerOnSharedPreferenceChangeListener(oemCoexistPrefListener);
+    }
+
+    private com.drivehub.kamera.dashcam.StatusIconOverlay recordingDot;
+    // Lives here and not in the recorder: the dot also has to say that nothing is recorded.
+    private final SharedPreferences.OnSharedPreferenceChangeListener dotListener = (prefs, key) -> {
+        if (RecordingService.KEY_STATUS.equals(key) || com.drivehub.kamera.dashcam.StatusIconOverlay.KEY.equals(key)) updateRecordingDot();
+        else if (recordingDot != null && (UiPrefs.KEY_DASHCAM_STATUS_ICON_X.equals(key) || UiPrefs.KEY_DASHCAM_STATUS_ICON_Y.equals(key))) recordingDot.reposition();
+    };
+    private void updateRecordingDot() {
+        SharedPreferences prefs = UiPrefs.getPrefs(this);
+        if (recordingDot != null) recordingDot.update(com.drivehub.kamera.dashcam.StatusIconOverlay.enabled(prefs) ? prefs.getString(RecordingService.KEY_STATUS, RecordingService.STATUS_OFF) : null);
     }
 
     private void unregisterOemCoexistListener() {
@@ -1591,6 +1605,8 @@ public class SignalService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        UiPrefs.getPrefs(this).unregisterOnSharedPreferenceChangeListener(dotListener);
+        if (recordingDot != null) recordingDot.hide();
         stopAhead();
         mainHandler.removeCallbacks(usbCheck);
         shortcuts.close();

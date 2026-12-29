@@ -14,7 +14,7 @@ public final class ExposureBalance {
     private static final double MAX_LOG = 0.55, SMOOTH = 0.12, PULL = 0.15;
     private final int[][][] offsets = new int[4][2][];
     private final double[][] mean = new double[4][2];
-    private final double[] log = new double[4];
+    private final double[] log = new double[4], whole = new double[4];
     private final float[] gains = {1, 1, 1, 1};
 
     public ExposureBalance(FisheyeCamera[] cameras, CarFrame car) {
@@ -41,10 +41,10 @@ public final class ExposureBalance {
         return (v * 720 + u) * 2 + 1; // UYVY: luma is the odd byte
     }
 
-    /** Mean luma of the ground around the car, 0 to 235. */
+    /** Mean luma of whole pictures, 0 to 235: dark asphalt by day is not night, there is a sky above it. */
     public double brightness() {
         double sum = 0; int n = 0;
-        for (double[] pair : mean) for (double v : pair) if (v > 0) { sum += v; n++; }
+        for (double v : whole) if (v > 0) { sum += v; n++; }
         return n == 0 ? 120 : sum / n;
     }
 
@@ -52,6 +52,9 @@ public final class ExposureBalance {
 
     /** GL thread, right after a new frame was copied. */
     public void measure(int camera, ByteBuffer uyvy) {
+        double all = 0; int n = 0;
+        for (int v = 12; v < 470; v += 24) for (int u = 60; u < 660; u += 30) { all += uyvy.get((v * 720 + u) * 2 + 1) & 255; n++; }
+        whole[camera] = Math.max(1, all / n - 16);
         for (int p = 0; p < 4; p++) for (int s = 0; s < 2; s++) {
             if (PAIRS[p][s] != camera || offsets[p][s].length == 0) continue;
             double sum = 0;

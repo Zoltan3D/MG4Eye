@@ -291,12 +291,12 @@
     <string name="dashcam_recording_error_overlay_subtitle_stop_failed">L’enregistrement s’est arrêté de façon inattendue.</string>
     <string name="dashcam_recording_recovered_overlay_title">Dashcam de nouveau active</string>
     <string name="dashcam_recording_recovered_overlay_subtitle">L’enregistrement a repris automatiquement.</string>
-    <string name="dashcam_status_icon">État de l’enregistrement dans la barre d’état</string>
+    <string name="dashcam_status_icon">Point flottant : état de l’enregistrement</string>
     <string name="dashcam_oem_captures">Enregistrements de la caméra d’origine</string>
     <string name="dashcam_oem_export">Exporter des copies</string>
     <string name="settings_dashcam_storage_eject_failed_message">Retrait impossible : l’écriture ou la synchronisation ne s’est pas terminée correctement. Consultez le journal d’exécution.</string>
     <string name="settings_credits_tommasov">Tommaso Vietina — MG4_Dashcam : enregistrement natif des quatre caméras, désentrelacement et cadence, correctifs pour le stockage FAT, transfert des caméras à l’application d’origine, indicateur d’état et accès aux enregistrements d’origine. Adapté de la version stable 1.4.3.\nhttps://github.com/Tommasov/MG4_Dashcam</string>
-    <string name="dashcam_status_icon_hint">Point d’état : vert = enregistrement, bleu = démarrage ou pause pour la vue 360°, orange = erreur, gris = désactivé. Indépendant des enregistrements d’origine.</string>
+    <string name="dashcam_status_icon_hint">Petit point au-dessus de toutes les applis. Vert : ça enregistre. Bleu : une autre appli a pris les caméras. Rouge : rien n’enregistre. Déplace-le avec le doigt.</string>
     <string name="dashcam_oem_captures_hint">Consultez et exportez les enregistrements déjà sauvegardés par l’application caméra MG d’origine. Cette fonction ne démarre pas son enregistreur.</string>
     <string name="settings_signal_preview_quality">Qualité de l’aperçu</string>
     <string name="settings_signal_preview_standard">Rapide</string>

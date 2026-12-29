@@ -9,7 +9,7 @@ import com.drivehub.kamera.park.ParkSpot;
  */
 public final class MosaicChrome {
     public enum Action { NONE, CLOSE, ARRANGE, DONE, UNDO, RESET, KERB, SAVE_EVENT, SETTINGS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO, PARK_AGAIN,
-            VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS, PHONE,
+            VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS, PHONE, DASHCAM,
             TUNE_PAGE, TUNE_SET, TUNE_TRY, TUNE_VIEW, TUNE_UNDO, TUNE_RESET, TUNE_PROFILE, TRAILER, WAKE }
     public static final class Hit {
         public final Action action;
@@ -29,7 +29,7 @@ public final class MosaicChrome {
             RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.PARK, Action.SETTINGS};
     /** Reversing: only what helps to park, in the same places as before. */
     private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB, Action.PARK},
-            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, null, Action.PHONE}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS};
+            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, null, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, null, Action.FLAT, Action.GLASS};
     private static final Action[] RAIL_EDIT = {Action.DONE, Action.UNDO, Action.RESET};
     private static Action[] rail(MosaicState m) {
         if (m.screen != MosaicState.Screen.CAMERAS) return m.screen == MosaicState.Screen.VIDEOS ? RAIL_VIDEOS : RAIL_REPLAY;
@@ -196,7 +196,7 @@ public final class MosaicChrome {
         // One big number is enough: it belongs to the picture that zooms in.
         if (m.zoomCm > 0 && m.park == null && !close && kind == (m.zoomFront ? TileKind.FRONT : TileKind.REAR) && zoomSeen(m)) cm = -1;
         boolean fits = cm <= 0 || w > 2 * p.measure(label, 23 * s, true) + 220 * s;
-        if (fits && (m.names() > 0 || close)) p.text(label, x + 22 * s, y + 30 * s, 23 * s, true, Painter.LEFT, fade(TEXT, close ? 1 : m.names()));
+        if (fits && kind != TileKind.KERB && (m.names() > 0 || close)) p.text(label, x + 22 * s, y + 30 * s, 23 * s, true, Painter.LEFT, fade(TEXT, close ? 1 : m.names()));
         if (kind == TileKind.KERB) kerb(p, m, c, s);
         if (cm > 0) distance(p, x + w / 2, y + 48 * s, cm, s);
         int camera = kind.camera();
@@ -227,26 +227,40 @@ public final class MosaicChrome {
     }
     static int fade(int argb, float alpha) { return (argb & 0xFFFFFF) | Math.round((argb >>> 24) * alpha) << 24; }
 
-    /** Room between the body and the kerb, next to both wheels; without a clear kerb only the fixed marks. */
-    static void kerb(Painter p, MosaicState m, int[] c, float s) {
-        KerbFrame f = new KerbFrame(m.kerbRight, c[2] / (double) Math.max(1, c[3]));
-        float size = Math.min(1, c[2] / (420 * s)) * s;
+    /** Room between the body and the kerb next to each wheel; without a clear kerb only the fixed marks. */
+    static void kerb(Painter p, MosaicState m, int[] cell, float s) {
         for (int i = 0; i < 2; i++) {
-            double wheel = i == 0 ? KerbFrame.frontAxle() : KerbFrame.rearAxle();
+            int[] c = KerbFrame.part(cell, i == 0);
+            KerbFrame f = KerbFrame.of(m.kerbRight, i == 0, c);
+            float size = Math.max(0.55f, Math.min(1, c[2] / (380 * s))) * s;
+            // The body, and the tyre where it touches the ground: a turned front wheel is seen turned.
+            float edge = f.px(c, f.beside(0)), out = m.kerbRight ? 1 : -1;
+            p.fillRound(m.kerbRight ? c[0] : edge, c[1], m.kerbRight ? edge - c[0] : c[0] + c[2] - edge, c[3], 0, 0xB3101419);
+            double[] w = f.tyre(i == 0 ? m.wheelAngle : 0);
+            float[] at = new float[8];
+            for (int k = 0; k < 4; k++) { at[2 * k] = f.px(c, w[2 * k]); at[2 * k + 1] = f.py(c, w[2 * k + 1]); }
+            p.fillPolygon(at, 0xF2262C33); p.polyline(at, true, 3 * size, 0xFFC2CCD6);
             int cm = i == 0 ? m.kerbFront : m.kerbRear;
-            float y = f.py(c, wheel), from = f.px(c, f.beside(0));
-            if (cm > 0 && m.tune != null && m.tune.on(Opt.KERB_CM)) {
+            boolean measured = cm > 0 && m.tune != null && m.tune.on(Opt.KERB_CM);
+            if (measured) {
                 int color = cm < 10 ? RED : cm < 20 ? AMBER : TEXT;
-                float to = f.px(c, f.beside(cm * 10)), out = m.kerbRight ? 1 : -1;
-                p.polyline(new float[]{from, y, to, y}, false, 5 * size, color);
-                p.polyline(new float[]{to, y - 16 * size, to, y + 16 * size}, false, 5 * size, color);
+                float to = f.px(c, f.beside(cm * 10)), y = c[1] + c[3] * 0.5f;
+                p.polyline(new float[]{edge, y, to, y}, false, 5 * size, color);
+                p.polyline(new float[]{to, y - 22 * size, to, y + 22 * size}, false, 5 * size, color);
                 String text = cm + " cm";
-                float w = p.measure(text, 36 * size, true) + 36 * size, x = m.kerbRight ? Math.min(to + 22 * size, c[0] + c[2] - w - 8 * size) : Math.max(to - 22 * size - w, c[0] + 8 * size);
-                p.fillRound(x, y - 28 * size, w, 56 * size, 28 * size, 0xEB0C0F13);
-                p.text(text, x + w / 2, y, 36 * size, true, Painter.CENTER, color);
+                float wide = p.measure(text, 44 * size, true) + 40 * size, x = m.kerbRight ? Math.min(to + 22 * size, c[0] + c[2] - wide - 8 * size) : Math.max(to - 22 * size - wide, c[0] + 8 * size);
+                p.fillRound(x, y - 33 * size, wide, 66 * size, 33 * size, 0xEB0C0F13);
+                p.text(text, x + wide / 2, y, 44 * size, true, Painter.CENTER, color);
             }
+            for (int mark = 200; mark <= 600; mark += 200) {
+                float x = f.px(c, f.beside(mark));
+                if (x > c[0] + 14 * s && x < c[0] + c[2] - 14 * s) p.text(String.valueOf(mark / 10), x + out * -14 * s, c[1] + c[3] - 16 * s, 19 * s, true, Painter.CENTER, 0xE6F2F5F8);
+            }
+            p.text(i == 0 ? m.french ? "Roue avant" : "Front wheel" : m.french ? "Roue arrière" : "Rear wheel", m.kerbRight ? c[0] + c[2] - 14 * s : c[0] + 14 * s, c[1] + (i == 0 ? 26 : 26) * s, 20 * s, true, m.kerbRight ? Painter.RIGHT : Painter.LEFT, 0xE6F2F5F8);
         }
-        for (int mark = 200; mark <= 400; mark += 200) p.text(String.valueOf(mark / 10), f.px(c, f.beside(mark)), c[1] + c[3] - 20 * s, Math.min(22 * s, Math.abs(f.px(c, f.beside(200)) - f.px(c, f.beside(400))) * 0.62f), true, Painter.CENTER, 0xCCF2F5F8);
+        int[] b = KerbFrame.part(cell, false);
+        if (b[0] == cell[0]) p.fillRound(cell[0], cell[1] + (cell[3] - (cell[3] - 2 * b[3])) / 2f, cell[2], cell[3] - 2 * b[3], 0, BACK);
+        else p.fillRound(cell[0] + b[2], cell[1], cell[2] - 2 * b[2], cell[3], 0, BACK);
     }
 
     /** What is being arranged, in words. */
@@ -300,7 +314,7 @@ public final class MosaicChrome {
                     float a = 11 * s, o = 5 * s;
                     p.fillRound(cx - o - 2 * a + 3 * s, cy - 19 * s, 2 * a, 38 * s, 5 * s, ink);
                     p.fillRound(cx + o, cy - 19 * s, 2 * a - 3 * s, 16 * s, 5 * s, ink); p.fillRound(cx + o, cy + 3 * s, 2 * a - 3 * s, 16 * s, 5 * s, ink); break;
-                case SETTINGS:
+                case SETTINGS: case DASHCAM:
                     for (int j = -1; j <= 1; j++) { float y = cy + j * 13 * s, knob = cx + (j == 0 ? -8 : 8) * s; p.polyline(new float[]{cx - 20 * s, y, cx + 20 * s, y}, false, 4 * s, ink); p.circle(knob, y, 7 * s, on ? accent : KEY); p.ring(knob, y, 5.5f * s, 4 * s, ink); } break;
                 default: record(p, m, cx, cy);
             }
@@ -317,7 +331,8 @@ public final class MosaicChrome {
         switch (a) {
             case CLOSE: return fr ? "Fermer" : "Close";
             case BACK: return fr ? "Retour" : "Back";
-            case VIDEOS: return fr ? "Vidéos" : "Videos";
+            case VIDEOS: return "Dashcam";
+            case DASHCAM: return fr ? "Réglages" : "Settings";
             case KERB: return fr ? "Trottoir" : "Kerb";
             case PARK: return m.park != null ? fr ? "Arrêter" : "Stop" : fr ? "Se garer" : "Park";
             case ARRANGE: return fr ? "Organiser" : "Arrange";

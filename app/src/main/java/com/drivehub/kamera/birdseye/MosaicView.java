@@ -55,7 +55,7 @@ import java.util.function.Consumer;
 /** The whole camera screen. Cameras and calibration are handled off the UI and GL threads. */
 @SuppressLint("ViewConstructor")
 public final class MosaicView extends FrameLayout {
-    public interface Host { void close(); void settings(); }
+    public interface Host { void close(); void settings(boolean dashcam); }
 
     private static final ScheduledThreadPoolExecutor IO = new ScheduledThreadPoolExecutor(1);
     static { IO.setRemoveOnCancelPolicy(true); }
@@ -252,6 +252,7 @@ public final class MosaicView extends FrameLayout {
         renderer.setDim(tuning && state.tunePage == Opt.Page.PICTURE && state.tryNight);
         if (tuning) tryOut(now);
         else if (!PdcReader.pdcWindow()) setPdcSnapshot(PdcSnapshot.EMPTY);
+        state.wheelAngle = (float) Math.atan((tuning && state.tuneView == TileKind.KERB ? 0 : renderer.steering.angles().curvaturePerMm) * com.drivehub.kamera.steering.VehicleGeometry.MG4.wheelbaseMm);
         state.kerbFront = renderer.kerbCm(true); state.kerbRear = renderer.kerbCm(false);
         double seconds = idleMs == 0 ? 0 : Math.min(1, (now - idleMs) / 1000.0);
         idleMs = now;
@@ -264,7 +265,7 @@ public final class MosaicView extends FrameLayout {
 
     /** Next to the settings the car stands still: a wheel angle and an obstacle to look at. */
     private void tryOut(long now) {
-        com.drivehub.kamera.steering.SteeringModel.Solution turned = wheel.fromCurvature(state.tryWheel * 0.00012);
+        com.drivehub.kamera.steering.SteeringModel.Solution turned = wheel.fromCurvature(state.tryWheel * (state.tunePage == Opt.Page.MARKS ? 0.00005 : 0.00012));
         renderer.steering.setSolution(turned, true, state.tuneView == TileKind.FRONT ? com.drivehub.kamera.steering.WheelGuides.Direction.FORWARD : com.drivehub.kamera.steering.WheelGuides.Direction.REVERSE);
         renderer.setGuides(state.tunePage == Opt.Page.PATHS && controller.tune.on(Opt.GUIDES), UiPrefs.getParkingGuideWidthMm(prefs));
         int cm = state.tunePage == Opt.Page.ZOOM ? state.tryCm : 110, level = 1;
@@ -552,7 +553,8 @@ public final class MosaicView extends FrameLayout {
         switch (hit.action) {
             case CLOSE: host.close(); return;
             case SETTINGS: controller.openTune(state.tunePage); break;
-            case TUNE_PAGE: controller.back(); plan(); host.settings(); return;
+            case TUNE_PAGE: controller.back(); plan(); host.settings(false); return;
+            case DASHCAM: host.settings(true); return;
             case TRAILER: com.drivehub.kamera.tow.TrailerRuntime.resetAligned(); state.trailerAsks = false; break;
             case SAVE_EVENT:
                 if (state.rec == MosaicState.Rec.OFF) state.toast = state.french ? "Dashcam arrêtée : active-la dans les réglages" : "Dashcam is off: turn it on in settings";

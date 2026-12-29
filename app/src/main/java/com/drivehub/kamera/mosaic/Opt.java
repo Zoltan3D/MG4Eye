@@ -27,7 +27,7 @@ public enum Opt {
     LINES(Page.MARKS, Kind.SWITCH, "Lignes à 50 cm, 1 m et 2 m", "Lines at 50 cm, 1 m and 2 m", 1, 0, 1, 1, "", "", "", TileKind.REAR),
     BOOT(Page.MARKS, Kind.SLIDER, "Place pour ouvrir le coffre", "Room to open the boot", 0, 0, 120, 10, "cm0", "", "", TileKind.REAR),
     DOORS(Page.MARKS, Kind.SLIDER, "Place pour ouvrir les portières", "Room to open the doors", 0, 0, 120, 10, "cm0", "", "", TileKind.TOP),
-    TOW(Page.MARKS, Kind.CHOICE, "Attelage", "Towing", 0, 0, 2, 1, "", "Non|Viser la boule|Remorque", "No|Aim the ball|Trailer", TileKind.REAR),
+    TOW(Page.MARKS, Kind.CHOICE, "Attelage", "Towing", 0, 0, 2, 1, "", "Non|Viser la boule|Remorque", "No|Aim the ball|Trailer", TileKind.TOP),
     TOW_LEN(Page.MARKS, Kind.SLIDER, "Remorque : de la boule à l’essieu", "Trailer: from ball to axle", 21, 5, 80, 1, "dm", "", "", TileKind.TOP),
 
     ZOOM_REAR(Page.ZOOM, Kind.SLIDER, "Zoomer en dessous de", "Zoom in below", 80, 10, 150, 10, "cm10", "", "", TileKind.TOP),
@@ -55,7 +55,7 @@ public enum Opt {
     public enum Kind { CHOICE, SWITCH, SLIDER, COLOR }
     public enum Page {
         PROFILE("Profils", "Profiles"), SCREEN("Écran", "Screen"), PICTURE("Image", "Picture"), PATHS("Trajectoires", "Paths"), MARKS("Repères", "Marks"),
-        ZOOM("Zoom auto", "Auto zoom"), KERB("Trottoir", "Kerb"), OPENING("Ouverture", "Opening"), SIGNAL("Clignotants", "Indicators"), OTHER("Dashcam et plus", "Dashcam & more");
+        ZOOM("Zoom auto", "Auto zoom"), KERB("Trottoir", "Kerb"), OPENING("Ouverture", "Opening"), SIGNAL("Clignotants", "Indicators"), OTHER("Système", "System");
         public final String fr, en;
         Page(String fr, String en) { this.fr = fr; this.en = en; }
         public String label(boolean french) { return french ? fr : en; }

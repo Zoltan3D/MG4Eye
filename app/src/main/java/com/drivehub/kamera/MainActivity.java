@@ -362,7 +362,7 @@ public class MainActivity extends AppCompatActivity implements SurfaceHolder.Cal
         ViewGroup root=findViewById(android.R.id.content);
         mosaic=new com.drivehub.kamera.birdseye.MosaicView(this,new com.drivehub.kamera.birdseye.MosaicView.Host(){
             @Override public void close(){closeFromUser();}
-            @Override public void settings(){settingsDialog.show();}
+            @Override public void settings(boolean dashcam){settingsDialog.show(dashcam);}
         });
         findViewById(R.id.main).setVisibility(View.GONE);
         root.addView(mosaic,new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));

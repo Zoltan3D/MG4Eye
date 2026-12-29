@@ -41,7 +41,7 @@ public final class VideosPanel {
         boolean fr = m.french;
         p.fillRound(rail, 0, width - rail, height, 0, MosaicChrome.BACK);
         AbsenceReport a = m.absence;
-        p.text(m.tab == 0 ? fr ? "Pendant ton absence" : "While you were away" : fr ? "Tes vidéos" : "Your videos", rail + 16 * s, 32 * s, 32 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+        p.text(m.tab == 0 ? fr ? "Pendant ton absence" : "While you were away" : fr ? "Dashcam : tes vidéos" : "Dashcam: your videos", rail + 16 * s, 32 * s, 32 * s, true, Painter.LEFT, MosaicChrome.TEXT);
         p.text(m.tab == 0 ? a == null ? fr ? "Pas encore de surveillance enregistrée" : "No surveillance yet" : summary(m, a, fr)
                 : fr ? "Trajets et séquences sauvegardées" : "Drives and saved clips", rail + 16 * s, 66 * s, 20 * s, false, Painter.LEFT, MosaicChrome.MUTED);
         String[] names = fr ? new String[]{"Absence", "Trajets"} : new String[]{"Away", "Drives"};

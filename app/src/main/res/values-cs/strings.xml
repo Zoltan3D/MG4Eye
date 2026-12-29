@@ -346,12 +346,12 @@
     <string name="dashcam_recording_error_overlay_subtitle_stop_failed">Nahrávání se neočekávaně zastavilo.</string>
     <string name="dashcam_recording_recovered_overlay_title">Palubní kamera opět aktivní</string>
     <string name="dashcam_recording_recovered_overlay_subtitle">Nahrávání bylo automaticky obnoveno.</string>
-    <string name="dashcam_status_icon">Stav nahrávání ve stavovém řádku</string>
+    <string name="dashcam_status_icon">Plovoucí tečka: stav nahrávání</string>
     <string name="dashcam_oem_captures">Záznamy originální kamery</string>
     <string name="dashcam_oem_export">Exportovat kopie</string>
     <string name="settings_dashcam_storage_eject_failed_message">Médium není připraveno k odebrání: zápis nebo synchronizace nebyly úspěšně dokončeny. Viz provozní protokol.</string>
     <string name="settings_credits_tommasov">Tommaso Vietina — MG4_Dashcam: nativní záznam čtyř kamer, odstranění prokládání a časování, opravy úložišť FAT, předávání kamer OEM, stavový indikátor a přístup k originálním záznamům. Upraveno ze stabilní verze 1.4.3.\nhttps://github.com/Tommasov/MG4_Dashcam</string>
-    <string name="dashcam_status_icon_hint">Stavová tečka: zelená = nahrávání, modrá = spouštění nebo pozastavení pro 360° kameru, oranžová = chyba, šedá = vypnuto. Nezávisí na originálních záznamech.</string>
+    <string name="dashcam_status_icon_hint">Malá tečka nad všemi aplikacemi. Zelená: nahrává. Modrá: kamery používá jiná aplikace. Červená: nenahrává. Posuňte ji prstem.</string>
     <string name="dashcam_oem_captures_hint">Zobrazit a exportovat záznamy již uložené originální aplikací kamer MG. Nespouští nahrávání originální kamerou.</string>
     <string name="settings_signal_preview_quality">Kvalita náhledu</string>
     <string name="settings_signal_preview_standard">Rychlá</string>

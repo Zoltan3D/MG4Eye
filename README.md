@@ -2,7 +2,7 @@
 
 Application caméra 360° et dashcam pour la MG4 Electric (écran d'origine, Android 9). Gratuite et ouverte, sans lien avec MG ou SAIC.
 
-**État : version de développement. La 0.2.1 tourne dans une MG4 Luxury ; les nouveautés de la 0.3.0 n'ont été essayées que dans le simulateur.**
+**État : version de développement. La 0.2.1 tourne dans une MG4 Luxury ; les nouveautés de la 0.3.1 n'ont été essayées que dans le simulateur.**
 
 - Une seule app pour les vues et la dashcam : plus de passage de relais entre deux apps.
 - Vue de dessus, 3D, avant, arrière, côtés et trottoir, dans des cases que l'on réorganise en P.
@@ -14,11 +14,11 @@ Application caméra 360° et dashcam pour la MG4 Electric (écran d'origine, And
 L'image est à gauche, les options à droite : tout changement se voit tout de suite, « Annuler » revient en arrière.
 
 - **Profils** : Simple, Complet, Parking serré.
-- **Image** : couleur de la voiture, 3D ronde ou aux côtés droits, transparence, image éclaircie la nuit.
+- **Image** : couleur de la voiture, 3D ronde ou aux côtés droits, transparence, image débruitée et éclaircie la nuit.
 - **Trajectoires** : style, largeur, longueur, rails de lavage auto.
 - **Repères** : lignes à 50 cm, 1 m et 2 m, place pour le coffre et les portières, boule d'attelage, remorque.
 - **Zoom auto** : la vue de dessus se rapproche de l'obstacle, à partir d'une distance réglable de 20 cm à 1,50 m.
-- **Trottoir** : vu à plat le long de la voiture, avec la distance devant et derrière quand le bord est net.
+- **Trottoir** : gros plan à plat sur la roue avant et la roue arrière, avec la distance quand le bord est net.
 - **Ouverture** et **Clignotants** : quand les vues s'ouvrent et se ferment.
 
 ## Aide au parking
@@ -36,6 +36,7 @@ Pas encore essayée dans une vraie voiture.
 
 ## Surveillance et vidéos
 
+- **Point flottant** : vert, ça enregistre ; bleu, une autre appli a pris les caméras ; rouge, rien n'enregistre. Il se déplace avec le doigt.
 - **Avec MG4 Control** : ses commandes de surveillance démarrent et arrêtent l'enregistrement.
 - **Pendant ton absence** : au retour, les chocs d'abord, puis ceux qui sont restés ou ont collé la voiture, et les
   simples passages en dernier. Un toucher sur la photo lance la vidéo au bon moment.

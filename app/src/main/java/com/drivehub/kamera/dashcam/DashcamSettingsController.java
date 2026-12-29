@@ -289,7 +289,7 @@ public final class DashcamSettingsController {
                     UiPrefs.KEY_DASHCAM_STATUS_ICON_Y, StatusIconOverlay.maxPositionY(activity),
                     StatusIconOverlay.getPositionY(activity));
             if (indicator != null) {
-                indicator.setChecked(prefs.getBoolean("dashcamStatusIcon", false));
+                indicator.setChecked(StatusIconOverlay.enabled(prefs));
                 positionX.setEnabled(indicator.isChecked());
                 positionY.setEnabled(indicator.isChecked());
                 indicator.setOnCheckedChangeListener((button, checked) -> {

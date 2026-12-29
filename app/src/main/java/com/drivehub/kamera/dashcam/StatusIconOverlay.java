@@ -2,7 +2,6 @@ package com.drivehub.kamera.dashcam;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
@@ -21,17 +20,17 @@ import com.drivehub.kamera.camera.FloatingWindowGeometry;
 import com.drivehub.kamera.camera.FloatingWindowPlacement;
 import com.drivehub.kamera.settings.UiPrefs;
 
-/** Optional, non-interactive status dot positioned on the full MG4 display. */
+/** Small dot above every app: green records, blue another app has the cameras, red nothing is recorded. The finger moves it. */
 public final class StatusIconOverlay {
     private static final String TAG = "StatusIcon";
-    private static final float DOT_RADIUS = 0.14f;
-    private static final float SIDE_PAD = 0.16f;
-    // Platform window types first: the factory status bar can cover ordinary app overlays.
+    // The old system overlay types never receive a touch, so the dot could not be moved.
     private static final int[] WINDOW_TYPES = {
-            2006, // TYPE_SYSTEM_OVERLAY
-            2017, // TYPE_STATUS_BAR_PANEL
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
     };
+    public static final String KEY = "dashcamStatusIcon";
+    /** The dot itself is small; around it there is room for a finger. */
+    private static final int DOT_DP = 7, TOUCH_DP = 44;
+    public static boolean enabled(android.content.SharedPreferences prefs) { return prefs.getBoolean(KEY, true); }
 
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -103,11 +102,7 @@ public final class StatusIconOverlay {
                 || RecordingService.STATUS_PAUSED_OEM.equals(status)) {
             return DashcamEventOverlayService.BannerType.OEM_PAUSE.dotColor;
         }
-        if (RecordingService.STATUS_ERROR.equals(status)
-                || RecordingService.STATUS_PARTIAL.equals(status)) {
-            return DashcamEventOverlayService.BannerType.RECORDING_ERROR.dotColor;
-        }
-        return Color.GRAY; // No banner exists for the inactive state.
+        return 0xFFFF4B4B;
     }
 
     private void show(String status) {
@@ -125,15 +120,15 @@ public final class StatusIconOverlay {
         DotView dot = new DotView(context);
         dot.setColour(colour);
         dot.setAlpha(0f);
-        int barHeight = statusBarHeightPx(context);
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 iconWidthPx(context),
-                barHeight, WINDOW_TYPES[0],
+                iconWidthPx(context), WINDOW_TYPES[0],
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
+        dot.setOnTouchListener(new Mover());
         lp.gravity = Gravity.TOP | Gravity.START;
         lp.x = getPositionX(context);
         lp.y = getPositionY(context);
@@ -155,41 +150,62 @@ public final class StatusIconOverlay {
         }
     }
 
-    static int iconWidthPx(Context context) {
-        return Math.max(1, Math.round(statusBarHeightPx(context)
-                * (2 * SIDE_PAD + 2 * DOT_RADIUS)));
-    }
+    static int iconWidthPx(Context context) { return Math.round(TOUCH_DP * context.getResources().getDisplayMetrics().density); }
 
     static int maxPositionX(Context context) {
         return Math.max(0, FloatingWindowGeometry.screenSize(context).x - iconWidthPx(context));
     }
 
     static int maxPositionY(Context context) {
-        return Math.max(0, FloatingWindowGeometry.screenSize(context).y - statusBarHeightPx(context));
+        return Math.max(0, FloatingWindowGeometry.screenSize(context).y - iconWidthPx(context));
     }
 
     static int getPositionX(Context context) {
         return Math.max(0, Math.min(maxPositionX(context), UiPrefs.getPrefs(context).getInt(
-                UiPrefs.KEY_DASHCAM_STATUS_ICON_X, 1166)));
+                UiPrefs.KEY_DASHCAM_STATUS_ICON_X, 1820)));
     }
 
     static int getPositionY(Context context) {
         return Math.max(0, Math.min(maxPositionY(context), UiPrefs.getPrefs(context).getInt(
-                UiPrefs.KEY_DASHCAM_STATUS_ICON_Y, 0)));
+                UiPrefs.KEY_DASHCAM_STATUS_ICON_Y, 90)));
     }
 
-    private static int statusBarHeightPx(Context context) {
-        int id = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
-        int height = id > 0 ? context.getResources().getDimensionPixelSize(id) : 0;
-        return height > 0 ? height : Math.round(28 * context.getResources().getDisplayMetrics().density);
+    /** Follows the finger; the place is kept when it lets go. */
+    private final class Mover implements View.OnTouchListener {
+        private float downX, downY;
+        private int fromX, fromY;
+        @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+            if (params == null || windowManager == null) return false;
+            switch (e.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    downX = e.getRawX(); downY = e.getRawY(); fromX = params.x; fromY = params.y;
+                    if (geometry != null) geometry.setPaused(true);
+                    return true;
+                case android.view.MotionEvent.ACTION_MOVE:
+                    params.x = fromX + Math.round(e.getRawX() - downX); params.y = fromY + Math.round(e.getRawY() - downY);
+                    try { windowManager.updateViewLayout(v, params); } catch (RuntimeException gone) { return false; }
+                    return true;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    int ox = geometry == null ? 0 : geometry.originX(), oy = geometry == null ? 0 : geometry.originY();
+                    if (Math.hypot(e.getRawX() - downX, e.getRawY() - downY) > 6)
+                        UiPrefs.getPrefs(context).edit().putInt(UiPrefs.KEY_DASHCAM_STATUS_ICON_X, Math.max(0, Math.min(maxPositionX(context), params.x + ox)))
+                                .putInt(UiPrefs.KEY_DASHCAM_STATUS_ICON_Y, Math.max(0, Math.min(maxPositionY(context), params.y + oy))).apply();
+                    if (geometry != null) geometry.setPaused(false);
+                    repositionNow();
+                    return true;
+                default: return false;
+            }
+        }
     }
 
     private static final class DotView extends View {
-        private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG), rim = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         DotView(Context context) {
             super(context);
             dot.setStyle(Paint.Style.FILL);
+            rim.setColor(0xB0000000);
         }
 
         void setColour(int colour) {
@@ -199,7 +215,8 @@ public final class StatusIconOverlay {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, getHeight() * DOT_RADIUS, dot);
+            canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, DOT_DP * getResources().getDisplayMetrics().density + 2, rim);
+            canvas.drawCircle(getWidth() / 2f, getHeight() / 2f, DOT_DP * getResources().getDisplayMetrics().density, dot);
         }
     }
 }

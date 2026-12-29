@@ -21,46 +21,43 @@ final class MosaicGround {
     private int o;
 
     /** Open space: flat ground up to {@code flatMm}, then the bowl. */
-    MosaicGround(FisheyeCamera[] cameras, CarFrame car, double flatMm) { this(cameras, car, flatMm, false); }
-
-    /**
-     * {@code street}: like standing in a straight street. Beside the car the ground bends into an upright wall that
-     * runs parallel to the body, so kerbs and house fronts stay straight; in front and behind it rises late and gently.
-     */
-    MosaicGround(FisheyeCamera[] cameras, CarFrame car, double flatMm, boolean street) {
+    MosaicGround(FisheyeCamera[] cameras, CarFrame car, double flatMm) {
         this.cameras = cameras;
         this.car = car;
         vertices = new float[(AROUND + 1) * RINGS * Bowl.STRIDE];
-        indices = new short[groundCount];
-        double[] at = new double[2], bend = new double[2];
+        double[] at = new double[2];
         for (int j = 0; j < RINGS; j++) {
-            double t = j / (double) (RINGS - 1), d = INNER_MM + (OUTER_MM - INNER_MM) * Math.pow(t, 1.8);
-            double over = Math.max(0, d - flatMm), z = -over * over / (2 * CURVE_MM);
+            double d = distance(j), over = Math.max(0, d - flatMm), z = -over * over / (2 * CURVE_MM);
             for (int i = 0; i <= AROUND; i++) {
                 outline(car, d, i / (double) AROUND, at);
-                double x = at[0], y = at[1], seen = 1 - smooth(OUTER_MM * 0.64, OUTER_MM, d);
-                if (street) {
-                    double half = car.width / 2, across = x - car.centerX;
-                    wall(Math.abs(across) - half - SIDE_FLAT_MM, bend);
-                    x = car.centerX + Math.signum(across) * (Math.min(Math.abs(across), half + SIDE_FLAT_MM) + bend[0]);
-                    double far = Math.max(0, Math.abs(y - car.centerY) - car.length / 2 - END_FLAT_MM);
-                    z = -bend[1] - far * far / (2 * END_CURVE_MM);
-                    seen *= 1 - smooth(SIDE_TOP_MM * 0.6, SIDE_TOP_MM, bend[1]);
-                }
-                vertex(x, y, z, seen);
+                vertex(at[0], at[1], z, (1 - smooth(OUTER_MM * 0.64, OUTER_MM, d)) * (1 - smooth(2600, 4200, -z)));
             }
         }
-        grid(0, 0, RINGS - 1, AROUND, false);
+        indices = gridIndices();
     }
-
-    /** Flat ground beside the car, radius of the bend and height of the picture on the wall. */
-    static final double SIDE_FLAT_MM = 2100, SIDE_BEND_MM = 1500, SIDE_TOP_MM = 4300, END_FLAT_MM = 3800, END_CURVE_MM = 2600;
-    /** Quarter circle, then nearly upright: {outwards, upwards} after {@code run} mm along the surface. */
-    static void wall(double run, double[] out) {
-        double angle = Math.max(0, run) / SIDE_BEND_MM, last = Math.toRadians(76);
-        double a = Math.min(angle, last), rest = Math.max(0, angle - last) * SIDE_BEND_MM;
-        out[0] = SIDE_BEND_MM * Math.sin(a) + rest * Math.cos(last);
-        out[1] = SIDE_BEND_MM * (1 - Math.cos(a)) + rest * Math.sin(last);
+    /** The first ring closes the hole under the car. */
+    static double distance(int ring) { return ring == 0 ? -780 : INNER_MM + (OUTER_MM - INNER_MM) * Math.pow(ring / (double) (RINGS - 1), 1.8); }
+    static short[] gridIndices() {
+        short[] indices = new short[AROUND * (RINGS - 1) * 6];
+        int n = 0;
+        for (int j = 0; j < RINGS - 1; j++) for (int i = 0; i < AROUND; i++) {
+            int a = j * (AROUND + 1) + i, b = a + 1, c = a + AROUND + 1;
+            indices[n++] = (short) a; indices[n++] = (short) c; indices[n++] = (short) b;
+            indices[n++] = (short) b; indices[n++] = (short) c; indices[n++] = (short) (c + 1);
+        }
+        return indices;
+    }
+    /**
+     * Which camera shows a place. Two cameras see the same car from different spots: mixed widely it turns into two
+     * ghosts, so the pictures meet in a narrow strip at the corners.
+     */
+    static double[] owners(CarFrame car, double x, double y) {
+        double[] own = new double[4];
+        double beside = Math.abs(x - car.centerX) - car.width / 2, front = car.front() - y, past = Math.max(front, y - car.rear());
+        int side = x < car.centerX ? Bowl.LEFT : Bowl.RIGHT, end = front > 0 ? Bowl.FRONT : Bowl.REAR;
+        double share = past <= 0 ? 0 : beside <= 0 ? 1 : smooth(0.44, 0.56, Math.atan2(past, beside) / (Math.PI / 2));
+        own[end] = share; own[side] = 1 - share;
+        return own;
     }
 
     /** First ring at least this far from the body. */
@@ -68,7 +65,7 @@ final class MosaicGround {
 
     private void vertex(double x, double y, double z, double seen) {
         vertices[o] = (float) x; vertices[o + 1] = (float) y; vertices[o + 2] = (float) z;
-        double[] own = Bowl.preference(car, x, y, car.front(), car.rear(), car.width / 2);
+        double[] own = owners(car, x, y);
         double sum = 0;
         for (int k = 0; k < 4; k++) {
             cameras[k].projectWorld(x, y, z, p);
@@ -79,16 +76,6 @@ final class MosaicGround {
         }
         for (int k = 0; k < 4; k++) vertices[o + 11 + k] = (float) (sum > 0 ? w[k] / sum * seen : 0);
         o += Bowl.STRIDE;
-    }
-
-    private int grid(int n, int first, int rows, int cols, boolean flip) {
-        for (int j = 0; j < rows; j++) for (int i = 0; i < cols; i++) {
-            int a = first + j * (cols + 1) + i, c = a + cols + 1;
-            int b = flip ? c : a + 1, e = flip ? a + 1 : c;
-            indices[n++] = (short) a; indices[n++] = (short) e; indices[n++] = (short) b;
-            indices[n++] = (short) b; indices[n++] = (short) e; indices[n++] = (short) (c + 1);
-        }
-        return n;
     }
 
     private static double smooth(double a, double b, double x) {

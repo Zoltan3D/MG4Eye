@@ -53,20 +53,19 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     public static final class Surroundings {
         final RivelaScene scene;
         final com.drivehub.kamera.rivela.FisheyeCamera[] cameras;
-        final MosaicGround flat, bowl, street;
+        final MosaicGround flat, bowl;
         private Surroundings(BirdseyeCalibration calibration) {
             scene = new RivelaScene(calibration);
             scene.validateBowlLenses();
             cameras = new com.drivehub.kamera.rivela.FisheyeCamera[]{scene.camera(0), scene.camera(1), scene.camera(2), scene.camera(3)};
             flat = new MosaicGround(cameras, scene.car, RivelaScene.GUIDANCE_FLAT_MM);
             bowl = new MosaicGround(cameras, scene.car, ORBIT_FLAT_MM);
-            street = new MosaicGround(cameras, scene.car, ORBIT_FLAT_MM, true);
         }
     }
 
     /** Flat ground around the car in the 3D view before the wall rises. */
     static final double ORBIT_FLAT_MM = 3200;
-    private static final float[] FOG = {0.075f, 0.086f, 0.106f}, SKY = {0.035f, 0.041f, 0.053f};
+    private static final float[] FOG = {0.075f, 0.086f, 0.106f}, HAZE = {0.30f, 0.335f, 0.375f}, ZENITH = {0.19f, 0.22f, 0.26f};
 
     private final Frames frames;
     private final ByteBuffer upload = ByteBuffer.allocateDirect(720 * 480 * 2).order(ByteOrder.nativeOrder());
@@ -126,7 +125,13 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     private volatile com.drivehub.kamera.park.KerbFinder kerbFinder;
     private RivelaScene kerbScene;
     private volatile long kerbMs;
-    private TrailerGuidePass trailerPass;
+    private StreetPass street;
+    private float[] streetEnds;
+    /** Haze behind the 3D view instead of a black hole; darker at night. */
+    private final float[] haze = new float[3], zenith = new float[3];
+    private RivelaScene streetScene;
+    private boolean streetFailed, nightFailed;
+    private NightPass nightPass;
     /** Middle and height of the view from above, gliding towards what is wanted. */
     private double topX, topY, topSpan;
     private long topMs;
@@ -190,7 +195,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     /** Look for painted lines in the next pictures; the answer is fetched with {@link #takeLines()}. */
     public void findLines(LineFinder.Request request) { lineRequest = request; }
     public LineFinder.Result takeLines() { LineFinder.Result r = lineResult; lineResult = null; return r; }
-    public boolean wantsPixels(int camera) { return lineRequest != null || lineFinder != null && lineFinder.wants(camera) || watchGround && camera < 2 || kerbDue(camera) || (lensDue >> camera & 1) != 0; }
+    public boolean wantsPixels(int camera) { return lightDue(camera) || lineRequest != null || lineFinder != null && lineFinder.wants(camera) || watchGround && camera < 2 || kerbDue(camera) || (lensDue >> camera & 1) != 0; }
     /** 0 solid, 1 see-through, 2 nearly gone. Pinching close in the 3D view does the same for a moment. */
     public void setGlass(int level) { glass = level; }
     /** The car reports no speed below about 0.3 km/h: the cameras then measure the movement themselves. */
@@ -209,7 +214,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
 
     @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
         flatGround = orbitGround = null; lenses = new Lens[0]; lensPlan = null; uploadedModel = null; uploadedPaint = null;
-        bandPass = null; guidePass = null; trailerPass = null; memory = null; memoryFailed = false; footprintScene = null; overlaysFailed = false; error = null; previousMs = 0;
+        bandPass = null; guidePass = null; street = null; streetFailed = nightFailed = false; nightPass = null; memory = null; memoryFailed = false; footprintScene = null; overlaysFailed = false; error = null; previousMs = 0;
         guideAnimation.reset(); guideFrame.reset();
         Arrays.fill(capturedUs, 0); freshMask = displayMask = 0;
         try {
@@ -283,7 +288,12 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
                 GLES20.glScissor(r[0], y, r[2], r[3]);
                 float aspect = r[2] / (float) Math.max(1, r[3]);
                 if (p.kinds[i] == TileKind.TOP) drawTop(around, aspect, p, visible, fresh);
-                else if (p.kinds[i] == TileKind.KERB) drawKerb(around, aspect, visible);
+                else if (p.kinds[i] == TileKind.KERB) for (int end = 0; end < 2; end++) {
+                    int[] q = KerbFrame.part(r, end == 0);
+                    GLES20.glViewport(q[0], surfaceHeight - q[1] - q[3], q[2], q[3]);
+                    GLES20.glScissor(q[0], surfaceHeight - q[1] - q[3], q[2], q[3]);
+                    drawKerb(around, q[2] / (float) Math.max(1, q[3]), end == 0, visible);
+                }
                 else if (p.kinds[i] == TileKind.ORBIT) drawOrbit(around, aspect, p.reverse, visible, fresh);
                 else drawLens(lenses[i], p.kinds[i], flat, visible, recent, fresh);
             }
@@ -308,7 +318,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + i);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i]);
             GLES20.glTexSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, 360, 480, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, upload);
-            balance.measure(i, upload);
+            calm(i);
+            if (lightDue(i)) { balance.measure(i, upload); lightMs[i] = nowMs; }
             if (lineFinder != null) lineFinder.sample(i, upload);
             if (watchGround && i < 2) crawl(around, i);
             if (kerbDue(i)) kerb(around, i);
@@ -348,10 +359,25 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     /** Dark ground asks for more light; one passing lamp does not switch it. */
     private void night() {
         int mode = set(Opt.NIGHT);
-        double dark = mode == 0 ? 0 : mode == 2 ? 1 : Math.max(0, Math.min(1, (32 - balance.brightness() * (dim ? 0.2 : 1)) / 18));
+        double dark = mode == 0 ? 0 : mode == 2 ? 1 : Math.max(0, Math.min(1, (52 - balance.brightness() * (dim ? 0.2 : 1)) / 26));
         night += (dark - night) * Math.min(1, nowSeconds * (mode != 1 ? 8 : dark > night ? 0.8 : 3));
     }
-    private float lift() { return (float) (night * set(Opt.NIGHT_POWER) * 0.7); }
+    private float lift() { return (float) (night * set(Opt.NIGHT_POWER) * 1.25); }
+
+    /** Grain is averaged away before it gets brightened. */
+    private void calm(int camera) {
+        if (nightFailed) return;
+        if (night * set(Opt.NIGHT_POWER) < 0.15) { if (nightPass != null) nightPass.forget(); return; }
+        try {
+            if (nightPass == null) nightPass = new NightPass(PackedUyvyShader.textureFilter());
+            disableAttributes();
+            nightPass.add(camera, textures[camera], (float) night);
+        } catch (RuntimeException optional) { nightFailed = true; nightPass = null; GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0); while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { } }
+    }
+    private int picture(int camera) { return nightPass == null ? textures[camera] : nightPass.picture(camera, textures[camera]); }
+
+    private final long[] lightMs = new long[4];
+    private boolean lightDue(int camera) { return SystemClock.elapsedRealtime() - lightMs[camera] >= 300; }
 
     private boolean kerbDue(int camera) {
         Plan p = plan;
@@ -431,6 +457,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         int cm = zoomCm;
         if (p.topSpanMm <= 0) {
             double wantX = cx, wantY = cy, want = height;
+            // Room for the trailer and the way it will take.
+            if (set(Opt.TOW) == 2 && marksBehind && cm <= 0) { want = scene.car.length + 900 + set(Opt.TOW_LEN) * 100 + 3600; wantY = scene.car.front() - 500 + want / 2; }
             if (cm > 0) {
                 int power = set(Opt.ZOOM_POWER);
                 // The gap itself fills most of the picture; a strip of the bumper stays as the reference.
@@ -457,22 +485,20 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         drawCar(scene, mvp, (float) scene.car.centerX, (float) scene.car.centerY + 1500, -9000, solid(false));
     }
 
-    /** One strip of ground from straight above, along the side of the car. */
-    private void drawKerb(Surroundings around, float aspect, int visible) {
+    /** The ground next to one wheel, straight from above and three times as large as in the view from above. */
+    private void drawKerb(Surroundings around, float aspect, boolean front, int visible) {
         RivelaScene scene = around.scene;
-        KerbFrame f = new KerbFrame(kerbRight, aspect);
+        KerbFrame f = new KerbFrame(kerbRight, front, aspect);
         float cx = (float) (scene.car.centerX + f.x), cy = (float) (scene.car.centerY + f.y), w = (float) f.width / 2, h = (float) f.height / 2;
         Matrix.orthoM(mvp, 0, cx - w, cx + w, cy + h, cy - h, 9000, -9000);
         flatGround = ground(around.flat, flatGround);
         drawGround(flatGround, scene, mvp, visible);
-        // Low parts only: the mirror would hide the very gap this view is for.
-        drawCar(scene, mvp, (float) scene.car.centerX, (float) scene.car.centerY + 1500, -9000, 0.55f);
         if (bandPass == null) bandPass = new SoftBandPass();
-        double side = kerbRight ? 1 : -1, from = scene.car.front() + 160, to = scene.car.rear() - 160;
+        double side = kerbRight ? 1 : -1, from = cy - h - 60, to = cy + h + 60;
         bandPass.begin(mvp);
-        for (int mark = 400; mark >= 0; mark -= 200) {
+        for (int mark = 600; mark >= 0; mark -= 200) {
             double x = scene.car.centerX + side * (scene.car.width / 2 + mark);
-            bandPass.band(new double[]{x, from, x, scene.car.centerY, x, to}, mark == 0 ? 30 : 16, mark == 0 ? 0xF5FF4B4B : mark == 200 ? 0xE6FFC23D : 0xCCF2F5F8, 8);
+            bandPass.band(new double[]{x, from, x, cy, x, to}, mark == 0 ? 16 : 7, mark == 0 ? 0xF5FF4B4B : mark == 200 ? 0xE6FFC23D : 0xB0F2F5F8, 4);
         }
         bandPass.end();
         disableAttributes();
@@ -488,12 +514,25 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         Matrix.perspectiveM(projection, 0, 36, aspect, 200, 60000);
         Matrix.setLookAtM(view, 0, ex, ey, ez, cx, cy, -420, 0, 0, -1);
         Matrix.multiplyMM(mvp, 0, projection, 0, view, 0);
+        for (int i = 0; i < 3; i++) { double day = 1 - 0.8 * night; haze[i] = (float) (HAZE[i] * day); zenith[i] = (float) (ZENITH[i] * day); }
         sky();
-        orbitGround = ground(set(Opt.SHAPE) == 1 ? around.street : around.bowl, orbitGround);
         // The bowl winds towards its outside: draw the inside only and look through the near wall.
         GLES20.glFrontFace(GLES20.GL_CW);
         GLES20.glEnable(GLES20.GL_CULL_FACE);
-        drawGround(orbitGround, scene, mvp, visible);
+        boolean straight = set(Opt.SHAPE) == 1 && !streetFailed;
+        if (straight) try {
+            if (street == null || streetScene != scene) { if (street != null) street.close(); street = new StreetPass(around.cameras, scene.car); streetScene = scene; }
+            prepareGround(street.program(), scene, mvp, visible, false, false, 0.82f * solid(true));
+            streetEnds = StreetPass.ends(nearFront, nearRear, streetEnds, Math.min(1, nowSeconds * 4));
+            street.draw(StreetPass.rise(yaw), streetEnds);
+            GlPrograms.check();
+        } catch (RuntimeException driver) {
+            // An unusual graphics driver: the round shape always works.
+            streetFailed = true; straight = false; street = null;
+            android.util.Log.w("Mosaic", "Street shape disabled", driver);
+            while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { }
+        }
+        if (!straight) { orbitGround = ground(around.bowl, orbitGround); drawGround(orbitGround, scene, mvp, visible); }
         GLES20.glDisable(GLES20.GL_CULL_FACE);
         GLES20.glFrontFace(GLES20.GL_CCW);
         drawMemory(scene, mvp, solid(true));
@@ -507,7 +546,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         GLES20.glDisable(GLES20.GL_BLEND);
         GLES20.glUseProgram(lensProgram);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + camera);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[camera]);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, picture(camera));
         GLES20.glUniform1i(uniform(lensProgram, "tex"), camera);
         GLES20.glUniform1f(uniform(lensProgram, "uGain"), gains[camera]);
         GLES20.glUniform1f(uniform(lensProgram, "uNight"), lift());
@@ -559,7 +598,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     /** Fixed lines on the ground around the car: distances, boot, doors, hitch, trailer, car wash rails. */
     private void marks(float[] matrix, RivelaScene scene, boolean behind, boolean ahead, boolean above) {
         if (overlaysFailed) return;
-        double cx = scene.car.centerX, half = com.drivehub.kamera.steering.VehicleGeometry.MG4.widthWithMirrorsMm / 2, thin = above ? 22 : 34;
+        double cx = scene.car.centerX, half = com.drivehub.kamera.steering.VehicleGeometry.MG4.widthWithMirrorsMm / 2, thin = above ? Math.max(22, topSpan / 260) : 34;
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
         disableAttributes();
         try {
@@ -596,14 +635,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
                 bandPass.band(new double[]{x + side * 40, y1, out, y1}, 22, 0xC8F2F5F8, 7);
                 bandPass.band(new double[]{out, y0, out, (y0 + y1) / 2, out, y1}, 32, 0xE6F2F5F8, 8);
             }
-            if (behind && set(Opt.TOW) == 2) for (com.drivehub.kamera.rivela.PdcBars.Bar path : com.drivehub.kamera.tow.TrailerPath.bars(trailer, scene.car)) {
-                // Drawbar from the ball to the axle, and the axle itself; the coloured path starts there.
-                double ax = path.xy[0], ay = path.xy[1], by = scene.car.rear() + 90, dx = ax - cx, dy = ay - by, len = Math.max(1, Math.hypot(dx, dy)), nx = -dy / len * 800, ny = dx / len * 800;
-                bandPass.band(new double[]{cx, by, ax, ay}, (float) thin * 1.4f, 0xF0F2F5F8, (float) thin / 3);
-                bandPass.band(new double[]{ax - nx, ay - ny, ax, ay, ax + nx, ay + ny}, (float) thin * 2, 0xF0F2F5F8, (float) thin / 3);
-            }
+            if (behind && set(Opt.TOW) == 2) trailer(scene, thin);
             bandPass.end();
-            if (behind && set(Opt.TOW) == 2) { if (trailerPass == null) trailerPass = new TrailerGuidePass(); trailerPass.draw(matrix, scene, trailer, false); }
         } catch (RuntimeException optional) {
             overlaysFailed = true;
             for (int i = 0; i < 16 && GLES20.glGetError() != GLES20.GL_NO_ERROR; i++) { }
@@ -611,6 +644,33 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         }
         disableAttributes();
         GLES20.glDisable(GLES20.GL_BLEND);
+    }
+    /** The trailer as it stands, the way its two wheels will take, and where it ends up. */
+    private void trailer(RivelaScene scene, double thin) {
+        com.drivehub.kamera.tow.TrailerEstimate.Frame frame = trailer;
+        double length = set(Opt.TOW_LEN) * 100, half = 780, bx = scene.car.centerX, by = scene.car.rear() + 90;
+        for (com.drivehub.kamera.rivela.PdcBars.Bar path : com.drivehub.kamera.tow.TrailerPath.bars(frame, scene.car)) {
+            int color = frame.warning ? 0xF5FF4B4B : 0xF040D9FF, all = path.xy.length / 2, n = (all + 3) / 4;
+            double[] left = new double[2 * n], right = new double[2 * n];
+            double hx = 0, hy = 1;
+            for (int i = 0; i < n; i++) {
+                int k = Math.min(all - 1, 4 * i), q = Math.min(all - 1, k + 1), p = Math.max(0, q - 1);
+                double x = path.xy[2 * k], y = path.xy[2 * k + 1], dx = path.xy[2 * q] - path.xy[2 * p], dy = path.xy[2 * q + 1] - path.xy[2 * p + 1], d = Math.hypot(dx, dy);
+                if (d > 1) { hx = dx / d; hy = dy / d; if (dy < 0) { hx = -hx; hy = -hy; } }
+                left[2 * i] = x - hy * half; left[2 * i + 1] = y + hx * half; right[2 * i] = x + hy * half; right[2 * i + 1] = y - hx * half;
+                if (i == n - 1 && n > 2) box(x, y, hx, hy, length, half, thin, 0x99F2F5F8);
+            }
+            if (n > 2) { bandPass.band(left, (float) thin * 1.6f, color, (float) thin / 3); bandPass.band(right, (float) thin * 1.6f, color, (float) thin / 3); }
+            double ax = path.xy[0], ay = path.xy[1], d = Math.max(1, Math.hypot(ax - bx, ay - by));
+            bandPass.band(new double[]{bx, by, ax, ay}, (float) thin * 1.3f, 0xF0F2F5F8, (float) thin / 3);
+            box(ax, ay, (ax - bx) / d, (ay - by) / d, length, half, thin, 0xF0F2F5F8);
+        }
+    }
+    /** Outline of the load area; the axle stands a little behind its middle. */
+    private void box(double x, double y, double hx, double hy, double length, double half, double thin, int color) {
+        double ahead = Math.min(length * 0.62, 2600), behind = Math.min(length * 0.42, 1700);
+        double[][] c = {{x - hx * ahead - hy * half, y - hy * ahead + hx * half}, {x + hx * behind - hy * half, y + hy * behind + hx * half}, {x + hx * behind + hy * half, y + hy * behind - hx * half}, {x - hx * ahead + hy * half, y - hy * ahead - hx * half}};
+        for (int i = 0; i < 4; i++) { double[] a = c[i], b = c[(i + 1) % 4]; bandPass.band(new double[]{a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, b[0], b[1]}, (float) thin * 1.2f, color, (float) thin / 3); }
     }
     private static double[] circle(double x, double y, double r) {
         double[] xy = new double[50];
@@ -642,40 +702,44 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         GLES20.glDisable(GLES20.GL_BLEND);
         disableAttributes();
         GLES20.glUseProgram(skyProgram);
-        GLES20.glUniform3fv(uniform(skyProgram, "uFog"), 1, FOG, 0);
-        GLES20.glUniform3fv(uniform(skyProgram, "uTop"), 1, SKY, 0);
+        GLES20.glUniform3fv(uniform(skyProgram, "uFog"), 1, haze, 0);
+        GLES20.glUniform3fv(uniform(skyProgram, "uTop"), 1, zenith, 0);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, skyBuffer);
         attribute(skyProgram, "aPos", 2, 8, 0);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
     }
 
     private void drawGround(Ground ground, RivelaScene scene, float[] matrix, int visible) { drawGround(ground, scene, matrix, visible, false); }
-    private void drawGround(Ground ground, RivelaScene scene, float[] matrix, int visible, boolean keep) {
+    /** Everything the two kinds of ground have in common. */
+    private void prepareGround(int program, RivelaScene scene, float[] matrix, int visible, boolean keep, boolean hatch, float shade) {
         GLES20.glDisable(GLES20.GL_DEPTH_TEST);
         GLES20.glDisable(GLES20.GL_BLEND);
         disableAttributes();
-        GLES20.glUseProgram(groundProgram);
-        GLES20.glUniformMatrix4fv(uniform(groundProgram, "uMvp"), 1, false, matrix, 0);
-        GLES20.glUniform4f(uniform(groundProgram, "uLive"), visible & 1, (visible >> 1) & 1, (visible >> 2) & 1, (visible >> 3) & 1);
-        GLES20.glUniform4fv(uniform(groundProgram, "uGain"), 1, gains, 0);
-        GLES20.glUniform4f(uniform(groundProgram, "uCar"), (float) scene.car.centerX, (float) scene.car.centerY,
+        GLES20.glUseProgram(program);
+        GLES20.glUniformMatrix4fv(uniform(program, "uMvp"), 1, false, matrix, 0);
+        GLES20.glUniform4f(uniform(program, "uLive"), visible & 1, (visible >> 1) & 1, (visible >> 2) & 1, (visible >> 3) & 1);
+        GLES20.glUniform4fv(uniform(program, "uGain"), 1, gains, 0);
+        GLES20.glUniform4f(uniform(program, "uCar"), (float) scene.car.centerX, (float) scene.car.centerY,
                 (float) scene.car.width / 2, (float) scene.car.length / 2);
-        GLES20.glUniform1f(uniform(groundProgram, "uBodyMask"), bodyMask ? 1 : 0);
-        GLES20.glUniform3fv(uniform(groundProgram, "uFog"), 1, FOG, 0);
+        GLES20.glUniform1f(uniform(program, "uBodyMask"), bodyMask ? 1 : 0);
+        GLES20.glUniform3fv(uniform(program, "uFog"), 1, program == groundProgram ? FOG : haze, 0);
         for (int i = 0; i < 4; i++) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + i);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[i]);
-            GLES20.glUniform1i(uniform(groundProgram, "tex" + i), i);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, picture(i));
+            GLES20.glUniform1i(uniform(program, "tex" + i), i);
         }
+        GLES20.glUniform1f(uniform(program, "uNight"), lift());
+        GLES20.glUniform1f(uniform(program, "uHatch"), hatch ? 1 : 0);
+        GLES20.glUniform1f(uniform(program, "uKeep"), keep ? 1 : 0);
+        GLES20.glUniform1f(uniform(program, "uShade"), shade);
+    }
+    private void drawGround(Ground ground, RivelaScene scene, float[] matrix, int visible, boolean keep) {
+        prepareGround(groundProgram, scene, matrix, visible, keep, ground == flatGround && visible != 15 && visible != 0, 0.82f * solid(ground == orbitGround));
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ground.buffers[0]);
         GLES20.glBindBuffer(GLES20.GL_ELEMENT_ARRAY_BUFFER, ground.buffers[1]);
         attribute(groundProgram, "aPos", 3, 60, 0);
         for (int i = 0; i < 4; i++) attribute(groundProgram, "aT" + i, 2, 60, 12 + 8 * i);
         attribute(groundProgram, "aW", 4, 60, 44);
-        GLES20.glUniform1f(uniform(groundProgram, "uNight"), lift());
-        GLES20.glUniform1f(uniform(groundProgram, "uHatch"), ground == flatGround && visible != 15 && visible != 0 ? 1 : 0);
-        GLES20.glUniform1f(uniform(groundProgram, "uKeep"), keep ? 1 : 0);
-        GLES20.glUniform1f(uniform(groundProgram, "uShade"), 0.82f * solid(ground == orbitGround));
         if (keep) { int first = ground.mesh.ring(60), last = ground.mesh.ring(1100); GLES20.glDrawElements(GLES20.GL_TRIANGLES, (last - first) * MosaicGround.AROUND * 6, GLES20.GL_UNSIGNED_SHORT, first * MosaicGround.AROUND * 12); disableAttributes(); return; }
         GLES20.glDrawElements(GLES20.GL_TRIANGLES, ground.mesh.groundCount, GLES20.GL_UNSIGNED_SHORT, 0);
         disableAttributes();

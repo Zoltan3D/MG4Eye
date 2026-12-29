@@ -51,6 +51,8 @@ public final class MosaicState {
     public boolean kerbRight = true;
     /** Measured distance to the kerb in cm next to the front and rear wheel, 0 while unknown. */
     public int kerbFront, kerbRear;
+    /** Front wheels, in radians, positive to the right. */
+    public float wheelAngle;
     /** The trailer has to stand straight once before its path can be drawn. */
     public boolean trailerAsks;
     /** Names, buttons and all: 1 visible, 0 gone. */

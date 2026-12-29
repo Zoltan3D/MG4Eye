@@ -95,6 +95,22 @@ std::string probeOne(int fd) {
         }
         oss << "]";
     }
+
+    // Read only: tells whether the decoder has brightness, contrast or gain that could help at night.
+    v4l2_queryctrl control{};
+    control.id = V4L2_CTRL_FLAG_NEXT_CTRL;
+    int listed = 0;
+    while (listed < 40 && ioctl(fd, VIDIOC_QUERYCTRL, &control) == 0) {
+        v4l2_control value{};
+        value.id = control.id;
+        const bool readable = (control.flags & V4L2_CTRL_FLAG_DISABLED) == 0 && ioctl(fd, VIDIOC_G_CTRL, &value) == 0;
+        oss << (listed == 0 ? " ctrls=[" : "; ") << reinterpret_cast<const char*>(control.name)
+            << " 0x" << std::hex << control.id << std::dec << " " << control.minimum << ".." << control.maximum;
+        if (readable) oss << " now " << value.value;
+        listed++;
+        control.id |= V4L2_CTRL_FLAG_NEXT_CTRL;
+    }
+    oss << (listed == 0 ? " ctrls=none" : "]");
     return oss.str();
 }
 

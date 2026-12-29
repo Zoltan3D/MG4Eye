@@ -110,7 +110,7 @@ public final class MosaicController {
     // ---- settings ----
     public void openTune(Opt.Page page) {
         if (state.screen != MosaicState.Screen.TUNE) tune.forget();
-        state.screen = MosaicState.Screen.TUNE; state.tunePage = page; state.tuneView = TunePanel.firstView(page); state.tryNight = false; state.sure = false; state.idle = 0;
+        state.screen = MosaicState.Screen.TUNE; state.tunePage = page; state.tuneView = TunePanel.firstView(page); state.tryNight = false; state.tryWheel = page == Opt.Page.MARKS ? 0 : 1; state.sure = false; state.idle = 0;
         state.zoomed = -1; state.park = null; state.way = null; leaveEditing();
         // The small screen shows what comes up when the cameras are opened by hand.
         load(MosaicScene.MANUAL);

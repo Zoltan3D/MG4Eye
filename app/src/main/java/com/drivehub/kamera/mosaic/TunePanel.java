@@ -10,7 +10,7 @@ final class TunePanel {
     private final MosaicState mini = new MosaicState();
 
     /** What to try next to the options: nothing, the steering wheel or an obstacle. */
-    private static int trial(Opt.Page p) { return p == Opt.Page.PATHS ? 1 : p == Opt.Page.ZOOM ? 2 : p == Opt.Page.PICTURE ? 3 : 0; }
+    private static int trial(MosaicState m) { Opt.Page p = m.tunePage; return p == Opt.Page.PATHS || p == Opt.Page.MARKS && m.tune != null && m.tune.get(Opt.TOW) == 2 ? 1 : p == Opt.Page.ZOOM ? 2 : p == Opt.Page.PICTURE ? 3 : 0; }
     static boolean paged(Opt.Page p) { return p != Opt.Page.PROFILE; }
     static TileKind firstView(Opt.Page p) {
         for (Opt o : p.options()) if (o.view != null) return o.view;
@@ -22,7 +22,7 @@ final class TunePanel {
     private static float split(int width, float s) { return width - 752 * s; }
     private static float[] stage(int width, int height, float s) { return new float[]{12 * s, 74 * s, split(width, s) - 24 * s, height - 150 * s}; }
     private static float[] row(MosaicState m, int i, int width, float s) {
-        int n = m.tunePage.options().length + (trial(m.tunePage) > 0 ? 1 : 0);
+        int n = m.tunePage.options().length + (trial(m) > 0 ? 1 : 0);
         float pitch = Math.min(80, 560f / n);
         return new float[]{split(width, s), (74 + i * pitch) * s, 740 * s, (pitch - 7) * s};
     }
@@ -56,8 +56,6 @@ final class TunePanel {
         if (m.tuneView != null) {
             float[] st = stage(width, height, s);
             if (m.tunePage == Opt.Page.SIGNAL) { float w = st[2] * 0.62f, h = st[3] * 0.66f; return new int[][]{{Math.round(st[0] + 40 * s), Math.round(st[1] + 70 * s), Math.round(w), Math.round(h)}}; }
-            // Tall like the car.
-            if (m.tuneView == TileKind.KERB) { float w = Math.min(st[2], st[3] * 0.8f); return new int[][]{{Math.round(st[0] + (st[2] - w) / 2), Math.round(st[1]), Math.round(w), Math.round(st[3])}}; }
             return new int[][]{{Math.round(st[0]), Math.round(st[1]), Math.round(st[2]), Math.round(st[3])}};
         }
         int[] at = small(width, height, s);
@@ -92,9 +90,9 @@ final class TunePanel {
             float[] r = row(m, i, width, s);
             if (in(r, x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_SET, all[i].ordinal(), value(m, all[i], r, s, x));
         }
-        if (trial(m.tunePage) > 0) {
+        if (trial(m) > 0) {
             float[] r = row(m, all.length, width, s);
-            if (in(r, x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_TRY, trial(m.tunePage), tried(trial(m.tunePage), r, s, x));
+            if (in(r, x, y)) return new MosaicChrome.Hit(MosaicChrome.Action.TUNE_TRY, trial(m), tried(trial(m), r, s, x));
         }
         return new MosaicChrome.Hit(MosaicChrome.Action.NONE, -1);
     }
@@ -154,7 +152,7 @@ final class TunePanel {
         else {
             Opt[] all = m.tunePage.options();
             for (int i = 0; i < all.length; i++) option(p, m, all[i], row(m, i, width, s), s);
-            if (trial(m.tunePage) > 0) trial(p, m, row(m, all.length, width, s), s);
+            if (trial(m) > 0) trial(p, m, row(m, all.length, width, s), s);
         }
         button(p, foot(0, width, height, s), fr ? "Terminé" : "Done", true, m.tune.accent(), s);
         if (chips(m.tunePage)) for (int i = 0; i < 3; i++) button(p, foot(i + 1, width, height, s), i == 2 ? "3D" : i == 1 ? fr ? "Dessus" : "Above" : VIEWS[i].label(fr), m.tuneView == VIEWS[i], 0xFFF2F5F8, s);
@@ -248,7 +246,7 @@ final class TunePanel {
         fit(p, value, r[0] + r[2] - 18 * s, y, 22 * s, 104 * s, true, Painter.RIGHT, text);
     }
     private void trial(Painter p, MosaicState m, float[] r, float s) {
-        boolean fr = m.french, wheel = trial(m.tunePage) == 1, dark = trial(m.tunePage) == 3;
+        boolean fr = m.french, wheel = trial(m) == 1, dark = trial(m) == 3;
         p.strokeRound(r[0] + s, r[1] + s, r[2] - 2 * s, r[3] - 2 * s, 18 * s, 2 * s, 0xFF313A45);
         fit(p, dark ? fr ? "Pour essayer : lumière" : "Try it: light" : wheel ? fr ? "Pour essayer : volant" : "Try it: steering wheel" : fr ? "Pour essayer : obstacle à" : "Try it: obstacle at", r[0] + 22 * s, r[1] + r[3] / 2, 22 * s, 280 * s, false, Painter.LEFT, 0xFFC2CCD6);
         if (dark) choices(p, control(Opt.Kind.CHOICE, r, s), fr ? new String[]{"Maintenant", "Comme la nuit"} : new String[]{"As it is", "Like at night"}, m.tryNight ? 1 : 0, 0xFFC2CCD6, s);
