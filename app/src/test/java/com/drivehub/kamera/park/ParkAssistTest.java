@@ -103,7 +103,7 @@ public class ParkAssistTest {
             d.assist.place(new ParkSpot(true, right, -4 - extra / 2 + shift * 0.1, side, real + extra));
             assertTrue(d.assist.confirm());
             assertEquals(right + " " + real + " +" + extra + " " + shift, "DONE", d.run(0, 0, 0.05));
-            assertEquals(0, Math.toDegrees(d.trueHeading), 4);
+            assertEquals(0, Math.toDegrees(d.trueHeading), 5);
         }
     }
 
@@ -223,6 +223,23 @@ public class ParkAssistTest {
         assertFalse(d.assist.obstacle());
         d.assist.update(-1, d.wheel * LOCK, 25, -1, 0.05);
         assertTrue(d.assist.obstacle());
+    }
+
+    /** In the space and about straight is parked, wherever the plan would still have gone. */
+    @Test public void nearlyStraightInTheSpaceIsParked() {
+        for (boolean parallel : new boolean[]{true, false}) for (int i = 0; i < 4; i++) {
+            ParkAssist a = new ParkAssist(LOCK);
+            a.begin(parallel, true);
+            // The space as seen from a car that stands in it: a little off, a little crooked; the last ones are not good enough.
+            double off = i == 0 ? 0.12 : i == 1 ? 0.15 : i == 2 ? 0.75 : 0.1, turn = Math.toRadians(i == 1 ? 5 : i == 3 ? 14 : 3);
+            ParkSpot far = parallel ? new ParkSpot(true, true, -4.2, 2.8, 6.6) : new ParkSpot(false, true, -3.8, 6.4, 5);
+            a.place(far);
+            assertTrue(a.confirm());
+            // Carry the car there on paper: sideways moves do not matter to the estimate, only where it ends.
+            a.put(parallel ? 0.2 : 0.1, off, turn);
+            for (double t = 0; t < 4 && a.phase() != ParkAssist.Phase.DONE; t += 0.05) a.update(0, 0, -1, -1, 0.05);
+            assertEquals(parallel + " " + i, i < 2, a.phase() == ParkAssist.Phase.DONE);
+        }
     }
 
     private static void roll(ParkAssist a, double kmh, double curvature, double seconds) { for (double t = 0; t < seconds - 1e-9; t += 0.05) a.update(kmh, curvature, -1, -1, 0.05); }

@@ -89,8 +89,8 @@ public final class ParkScore {
         marks -= Math.max(0, moves - (kerb ? 2 : 1));
         if (kerb) {
             if (!seen) marks -= 0.5;
-            else marks -= cm < 5 ? 1 : cm <= 20 ? 0 : cm <= 30 ? 1 : cm <= 45 ? 2 : 3.5;
-            marks -= crooked < 2 ? 0 : crooked < 4 ? 0.5 : crooked < 7 ? 1.5 : 3;
+            else marks -= cm < 5 ? 1 : cm <= 25 ? 0 : cm <= 35 ? 0.5 : cm <= 45 ? 2 : 3.5;
+            marks -= crooked < 3 ? 0 : crooked < 6 ? 0.5 : crooked < 8 ? 1.5 : 3;
         }
         marks -= time > 150 ? 1 : time > 75 ? 0.5 : 0;
         return new Result(kerb, (int) Math.round(Math.max(1, marks) * 10), Math.max(1, moves), cm, crooked, (int) Math.round(time));

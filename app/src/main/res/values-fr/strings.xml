@@ -5,7 +5,7 @@
     <string name="shortcut_toggle_digital_rearview">Activer/désactiver le rétroviseur numérique</string>
     <string name="shortcut_save_dashcam_event">Sauvegarder un événement dashcam</string>
     <string name="settings_tab_update">Mise à jour</string>
-    <string name="settings_tab_settings">Paramètres</string>
+    <string name="settings_tab_settings">Réglages</string>
     <string name="settings_tab_parking">Stationnement</string>
     <string name="settings_parking_main_view">Vue principale</string>
     <string name="settings_parking_car_color">Couleur de la MG4 (2D / 3D)</string>
@@ -71,7 +71,7 @@
     <string name="settings_dashcam_storage_internal_warning">Remarque : l’enregistrement continu sur le stockage interne entraîne de nombreux cycles d’écriture. À long terme, cela peut accélérer son usure. Le stockage USB est recommandé.</string>
     <string name="settings_dashcam_storage_usb_clip_count">Clips de la boucle USB</string>
     <string name="settings_dashcam_storage_usb_event_dirs">Événements sauvegardés sur USB</string>
-    <string name="settings_dashcam_storage_usb_limits_hint">Limites appliquées lors de l’enregistrement sur USB. Le stockage interne utilise ses propres limites, plus prudentes (voir les paramètres Dev).</string>
+    <string name="settings_dashcam_storage_usb_limits_hint">Limites appliquées lors de l’enregistrement sur USB. Le stockage interne utilise ses propres limites, plus prudentes (voir les réglages Dev).</string>
     <string name="settings_section_oem_avm">Caméra 360° d’origine</string>
     <string name="settings_oem_avm_coexist">Laisser la caméra d’origine s’afficher (marche arrière, clignotant)</string>
     <string name="settings_oem_avm_coexist_hint">Lorsque cette option est activée, les caméras sont libérées quand la vue 360° d’origine en a besoin. Sinon, cette application réserve les quatre caméras, même en arrière-plan et sans enregistrement. La marche arrière ouvre notre caméra arrière. La désactivation de la caméra d’origine persiste après les redémarrages et la désinstallation de cette application. Réactivez cette option ou utilisez « Rétablir la caméra d’origine » avant de désinstaller l’application ou de mettre à jour le véhicule.</string>
@@ -105,7 +105,7 @@
     <string name="settings_digital_rearview_enabled">Activer le rétroviseur numérique</string>
     <string name="settings_digital_rearview_hint">Affiche en continu la caméra arrière sur les écrans sélectionnés jusqu’à sa désactivation. Les caméras des clignotants sont prioritaires sur l’écran d’infodivertissement ; l’IPK conserve la vue arrière.</string>
     <string name="settings_rearview_display_target">Afficher le rétroviseur sur</string>
-    <string name="settings_rearview_display_infotainment">Infodivertissement</string>
+    <string name="settings_rearview_display_infotainment">Écran</string>
     <string name="settings_rearview_display_ipk">IPK</string>
     <string name="settings_rearview_display_both">Les deux</string>
     <string name="settings_rearview_ipk_screen">Page de l’IPK</string>
@@ -174,7 +174,7 @@
     <string name="main_camera_label_left">Caméra gauche (/dev/video16)</string>
     <string name="main_camera_label_rear">Caméra arrière (/dev/video17)</string>
     <string name="main_camera_label_unknown">/dev/video%1$d</string>
-    <string name="main_button_settings">Paramètres</string>
+    <string name="main_button_settings">Réglages</string>
     <string name="main_button_close_app">Fermer l’application</string>
     <string name="main_button_trigger_event_save">Dashcam</string>
     <string name="main_button_record_test_30s">Test d’enregistrement (%1$d s)</string>

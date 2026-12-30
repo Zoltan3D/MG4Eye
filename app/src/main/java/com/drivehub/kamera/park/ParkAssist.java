@@ -178,6 +178,7 @@ public final class ParkAssist {
         }
         kmh = signedKmh;
         idle = Math.abs(signedKmh) < STOPPED_KMH ? idle + seconds : 0;
+        stood = Math.abs(signedKmh) < STOPPED_KMH ? stood + seconds : 0;
         this.curvature = curvature;
         double run = signedKmh / 3.6 * Math.max(0, Math.min(0.5, seconds)), turn = curvature * run;
         roadX += run * Math.cos(roadHeading + turn / 2); roadY += run * Math.sin(roadHeading + turn / 2); roadHeading += turn;
@@ -193,6 +194,7 @@ public final class ParkAssist {
         if (!guiding()) return;
         if (Math.abs(signedKmh) > GIVE_UP_KMH) { search.stop(); phase = Phase.LOST; return; }
         gone += run;
+        if (goodEnough()) { search.stop(); distance = 0; phase = Phase.DONE; return; }
         if (phase == Phase.THINK) return;
         step();
     }
@@ -408,6 +410,25 @@ public final class ParkAssist {
         else if (!clear(q, s)) problem = Problem.TOO_CLOSE;
     }
 
+    /** Nobody parks to the centimetre: standing inside the space and about straight is parked. The straighter, the sooner. */
+    /** Seconds without moving; unlike {@link #idle} it goes on from one step to the next. */
+    private double stood;
+    private boolean goodEnough() { return !spot.leaving && (stood > 1 && inside(Math.toRadians(4.5)) || stood > 2.5 && inside(Math.toRadians(8))); }
+    private boolean inside(double crooked) {
+        double[] q = pose();
+        if (Math.abs(q[2]) > crooked) return false;
+        // Next to a charger the flap has to come within reach of the cable as well.
+        if (post != null && Math.abs(q[0] - (spot.parallel ? spot.length / 2 - REAR_GAP - LENGTH / 2 + shift() : 0)) > 0.3) return false;
+        double rearEnd = -AXLE_TO_REAR - REAR_GAP - (spot.parallel ? 0 : shift()), frontEnd = rearEnd + spot.length, c = Math.cos(q[2]), n = Math.sin(q[2]);
+        for (int i = 0; i < 4; i++) {
+            double l = i < 2 ? -AXLE_TO_REAR : AXLE_TO_NOSE, w = i % 2 == 0 ? HALF_WIDTH : -HALF_WIDTH, pu = q[0] + l * c - w * n, pv = q[1] + l * n + w * c;
+            if (spot.parallel ? pu > frontEnd - 0.12 || pu < rearEnd + 0.12 || pv > HALF_WIDTH + 0.4 || pv < -HALF_WIDTH - 0.35 : pu > frontEnd + 0.3 || Math.abs(pv) > ParkSpot.WIDTH / 2 + 0.28) return false;
+        }
+        return true;
+    }
+    /** No way on from here; standing well enough already is still a success. */
+    private void giveUp() { distance = 0; phase = inside(Math.toRadians(8)) ? Phase.DONE : Phase.LOST; }
+
     // ---- moves before the usual way ----
     private static final int SLICE = 6000;
     /** Room beyond the car that is tried first, on the side away from the row; more only when it saves moves. */
@@ -555,7 +576,7 @@ public final class ParkAssist {
         if ((keptPlan == null || keptRuns > few) && again()) return;
         if (keptPlan == null && !loose) { loose = true; attempt = -1; if (again()) return; }
         if (keptPlan == null) {
-            if (guided) phase = Phase.LOST;
+            if (guided) giveUp();
             problem = !Double.isNaN(edge) && reason != Problem.TOO_SHORT ? Problem.NO_ROOM : reason;
             return;
         }
@@ -567,10 +588,10 @@ public final class ParkAssist {
     private int total;
     private void again(int blockedWay) {
         reason = Problem.TOO_CLOSE; keptPlan = null; attempt = -1; blocked = blockedWay; loose = false; go(Phase.THINK);
-        if (++rethought > 12) { phase = Phase.LOST; return; }
+        if (++rethought > 12) { giveUp(); return; }
         if (again()) return;
         loose = true; attempt = -1;
-        if (!again()) phase = Phase.LOST;
+        if (!again()) giveUp();
     }
     /** The rest of the plan still works from where the car really is. */
     private boolean stillGood(int next) {
@@ -926,7 +947,7 @@ public final class ParkAssist {
                     left(ahead ? metres : -metres);
                     if (q[2] < Math.toRadians(2)) go(Phase.STEER_FINISH);
                     else if (ended(metres)) {
-                        if (++shuffles > 2 * MAX_MOVES) { phase = Phase.LOST; return; }
+                        if (++shuffles > 2 * MAX_MOVES) { giveUp(); return; }
                         go(ahead ? Phase.STEER_BACK : Phase.STEER_FORWARD);
                     }
                     break;
@@ -969,6 +990,12 @@ public final class ParkAssist {
         }
     }
 
+    /** For tests: the middle of the car stands this far behind the middle of the space, off to one side and turned. */
+    void put(double behind, double off, double turn) {
+        double h = spot.heading();
+        heading = h + turn;
+        x = spot.forward - behind * Math.cos(h) - off * Math.sin(h) - ParkSpot.CAR_MIDDLE * Math.cos(heading); y = spot.side - behind * Math.sin(h) + off * Math.cos(h) - ParkSpot.CAR_MIDDLE * Math.sin(heading);
+    }
     /** Sideways and angle error once finished: metres towards the road, radians. */
     double[] error() { double[] q = pose(); return new double[]{q[1], q[2]}; }
 }

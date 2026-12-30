@@ -26,8 +26,8 @@ public enum Opt {
 
     SENSORS(Page.MARKS, Kind.SWITCH, "Arcs des capteurs", "Sensor arcs", 1, 0, 1, 1, "", "", "", TileKind.TOP),
     LINES(Page.MARKS, Kind.SWITCH, "Lignes à 50 cm, 1 m et 2 m", "Lines at 50 cm, 1 m and 2 m", 1, 0, 1, 1, "", "", "", TileKind.REAR),
-    BOOT(Page.MARKS, Kind.SLIDER, "Place pour ouvrir le coffre", "Room to open the boot", 0, 0, 120, 10, "cm0", "", "", TileKind.REAR),
-    DOORS(Page.MARKS, Kind.SLIDER, "Place pour ouvrir les portières", "Room to open the doors", 0, 0, 120, 10, "cm0", "", "", TileKind.TOP),
+    BOOT(Page.MARKS, Kind.SLIDER, "Place pour le coffre", "Room to open the boot", 0, 0, 120, 10, "cm0", "", "", TileKind.REAR),
+    DOORS(Page.MARKS, Kind.SLIDER, "Place pour les portières", "Room to open the doors", 0, 0, 120, 10, "cm0", "", "", TileKind.TOP),
     TOW(Page.MARKS, Kind.CHOICE, "Attelage", "Towing", 0, 0, 2, 1, "", "Non|Viser la boule|Remorque", "No|Aim the ball|Trailer", TileKind.TOP),
     TOW_LEN(Page.MARKS, Kind.SLIDER, "Remorque : de la boule à l’essieu", "Trailer: from ball to axle", 21, 5, 80, 1, "dm", "", "", TileKind.TOP),
 
@@ -56,7 +56,7 @@ public enum Opt {
     CLOSE_KMH(Page.OPENING, Kind.SLIDER, "Fermer au-dessus de", "Close above", 15, 5, 60, 5, "km/h", "", "", null),
     CLOSE_P(Page.OPENING, Kind.SWITCH, "Fermer en passant sur P", "Close when selecting P", 1, 0, 1, 1, "", "", "", null),
     OPEN_D(Page.OPENING, Kind.SWITCH, "Ouvrir en passant de P à D", "Open when going from P to D", 0, 0, 1, 1, "", "", "", null),
-    OPEN_NEAR(Page.OPENING, Kind.SLIDER, "Ouvrir si un obstacle est devant à", "Open when something is ahead at", 0, 0, 120, 10, "cm0", "", "", TileKind.FRONT),
+    OPEN_NEAR(Page.OPENING, Kind.SLIDER, "Ouvrir si obstacle devant à", "Open when something is ahead at", 0, 0, 120, 10, "cm0", "", "", TileKind.FRONT),
     STAY_R(Page.OPENING, Kind.SWITCH, "Rester devant les autres applis en R", "Stay on top of other apps in R", 1, 0, 1, 1, "", "", "", null),
 
     SIGNAL(Page.SIGNAL, Kind.CHOICE, "Au clignotant", "When indicating", 2, 0, 2, 1, "", "Rien|Petite fenêtre|360 + côté", "Nothing|Small window|360 + side", TileKind.LEFT),
@@ -68,7 +68,7 @@ public enum Opt {
     public enum Kind { CHOICE, SWITCH, SLIDER, COLOR }
     public enum Page {
         PROFILE("Profils", "Profiles"), SCREEN("Écran", "Screen"), PICTURE("Image", "Picture"), PATHS("Trajectoires", "Paths"), MARKS("Repères", "Marks"),
-        ZOOM("Zoom auto", "Auto zoom"), KERB("Trottoir", "Kerb"), PARK("Se garer", "Parking"), OPENING("Ouverture", "Opening"), SIGNAL("Clignotants", "Indicators"), DASHCAM("Dashcam", "Dashcam"), ALIGN("Caméras", "Cameras"), OTHER("Système", "System");
+        ZOOM("Zoom auto", "Auto zoom"), KERB("Trottoir", "Kerb"), PARK("Se garer", "Parking"), OPENING("Ouverture", "Opening"), SIGNAL("Clignotants", "Indicators"), DASHCAM("Dashcam", "Dashcam"), ALIGN("Caméras", "Cameras"), OTHER("Réglages", "Settings");
         /** Pages of their own, opened on top of this screen. */
         public boolean apart() { return this == OTHER; }
         public final String fr, en;
