@@ -51,13 +51,15 @@ for(const[x,y]of[[62,-30],[62,-20],[-9,-30],[-9,-14]])post(x,y,1.1);
 pave(-10,5,64,17.8);house(-7,-1.5+8,12,15,8,HC[3]);house(16,6.5,33,15,10,HC[5]);house(37,6.5,60,15,7,HC[4]);
 // the second free space is a tight one: 5.45 m between the bumpers
 for(let i=0;i<=11;i++){const x=i===7?35.8:i===8?41.7:-7+i*6.1;rect(x-.05,17.9,x+.05,20,line);if(i<11&&![3,7].includes(i))if(i===6||i===8){const q=i===6?33.905:43.595;shadow(q,18.95,Math.PI);carMesh(solid,q,18.95,Math.PI,PAL[i]);block(q,18.95,2.12,.9,Math.PI)}else parked(-7+i*6.1+3.05,18.95,Math.PI);}rect(-7,19.96,60.1,20.06,line);
+// a narrow one-way street: one line of cars, and a kerb only 3.5 m away from them
+pave(-60,23.4,-24,24.9);for(let i=0;i<6;i++){const x=-57+i*5.9;rect(x-.05,17.9,x+.05,20,line);if(i<5&&i!==2)parked(x+2.95,18.95,Math.PI)}rect(-27.55,17.9,-27.45,20,line);rect(-57,19.96,-27.5,20.06,line);for(let i=0;i<4;i++)post(-54+i*8,24.2,.95,[.12,.14,.17]);
 for(let i=0;i<9;i++)post(-8+i*8.4,17.2,.95,[.12,.14,.17]);
 for(const x of[-66,66])for(const y of[-44.6,20.6]){for(let i=0;i<7;i++)rect(x-3.4+i*1.05,y-1.4,x-2.9+i*1.05,y+1.4,line)}
 const moving=[];carMesh(moving,0,0,0,[.80,.12,.08]);
 // people for the surveillance test: +x is where they look
 const person=(()=>{const o=[],keep=solid.length;const add=(...a)=>box(...a);add(-.09,-.17,.09,-.03,0,.82,[.10,.13,.22]);add(-.09,.03,.09,.17,0,.82,[.10,.13,.22]);add(-.14,-.22,.14,.22,.82,1.46,[.62,.16,.12]);add(-.07,-.30,.07,-.22,.85,1.42,[.55,.14,.10]);add(-.07,.22,.07,.30,.85,1.42,[.55,.14,.10]);add(-.10,-.09,.10,.09,1.50,1.76,[.78,.58,.46]);add(-.11,-.10,.05,.10,1.70,1.80,[.12,.08,.05]);o.push(...solid.splice(keep));return o})();
 const trolley=(()=>{const keep=solid.length;box(.25,-.28,1.05,.28,.35,1.0,[.62,.65,.68]);box(.22,-.28,.28,.28,1.0,1.08,[.75,.12,.10]);for(const x of[.35,.95])for(const y of[-.24,.2])box(x,y,x+.1,y+.04,0,.12,[.05,.05,.05]);return solid.splice(keep)})();
-const START={creneau:{x:8.9,y:22.3,a:Math.PI,t:'Créneau'},bataille:{x:10.6,y:-30.6,a:0,t:'En bataille'},petite:{x:33.3,y:22.3,a:Math.PI,t:'Petite place'},sortie:{x:38.7,y:18.98,a:Math.PI,t:'Sortir'},garage:{x:14.6,y:25.6,a:Math.PI,t:'Garage étroit'}};
+const START={creneau:{x:8.9,y:22.3,a:Math.PI,t:'Créneau'},bataille:{x:10.6,y:-30.6,a:0,t:'En bataille'},petite:{x:33.3,y:22.3,a:Math.PI,t:'Petite place'},sortie:{x:38.7,y:18.98,a:Math.PI,t:'Sortir'},garage:{x:14.6,y:25.6,a:Math.PI,t:'Garage étroit'},rue:{x:-44.5,y:21.75,a:Math.PI+.09,t:'Rue étroite'},serre:{x:8.4,y:-29.3,a:-.14,t:'Mal placé'}};
 // a small box trailer: axle at the origin, drawbar of length L towards the car
 const trailer=L=>{const keep=solid.length,f=Math.min(L*.62,2.6),b=Math.min(L*.42,1.7),g=[.55,.58,.62],k=[.07,.07,.08];box(-b,-.62,f,.62,.42,.50,k);box(-b,-.64,f,-.60,.50,.82,g);box(-b,.60,f,.64,.50,.82,g);box(f-.04,-.62,f,.62,.50,.82,g);box(-b,-.62,-b+.04,.62,.50,.82,g);box(f,-.04,L-.04,.04,.38,.46,k);for(const y of[-.80,.66]){box(-.29,y,.29,y+.14,.12,.46,k);box(-.17,y,.17,y+.14,.0,.58,k)}for(const y of[-.6,.46])box(-b-.02,y,-b,y+.14,.55,.63,[.8,.08,.06]);return new Float32Array(solid.splice(keep))};
 return{trailer,flat:new Float32Array(flat),solid:new Float32Array(solid),moving:new Float32Array(moving),person:new Float32Array(person),trolley:new Float32Array(trolley),obs,free,START};

@@ -191,10 +191,11 @@ public class ParkAssistTest {
         a.place(new ParkSpot(true, true, -4.2, 2.6, 5.0));
         assertEquals(ParkAssist.Problem.TOO_SHORT, a.problem());
         assertFalse(a.confirm());
-        a.place(new ParkSpot(true, true, -4.2, 1.4, 7));
+        a.place(new ParkSpot(true, true, -1.2, 0.9, 7)); a.settle();
         assertEquals(ParkAssist.Problem.TOO_CLOSE, a.problem());
         a.place(new ParkSpot(true, true, -4.2, 6, 7));
-        assertEquals(ParkAssist.Problem.TOO_FAR, a.problem());
+        a.settle();
+        assertTrue("" + a.problem(), a.problem() == ParkAssist.Problem.NONE || a.problem() == ParkAssist.Problem.TOO_FAR);
     }
 
     @Test public void missingDataOrSpeedStopsTheGuidance() {
@@ -303,5 +304,65 @@ public class ParkAssistTest {
         a.postAt(line[2], line[3]);
         assertEquals(-1.2, a.post()[0], 0.01); assertEquals(-1.4, a.post()[1], 0.01);
         a.setPost(null); assertEquals(before, a.goalOutline()[1], 1e-9);
+    }
+
+    /** Body against a full row on both sides of the space and against the other side of the road; metres left. */
+    private static double free(Driver d, ParkSpot s, double edge) {
+        double least = 9, c = Math.cos(d.trueHeading), n = Math.sin(d.trueHeading), h = s.heading(), hc = Math.cos(h), hn = Math.sin(h);
+        for (int i = 0; i <= 40; i++) for (int w = -1; w <= 1; w += 2) {
+            double l = -0.741 + 4.287 * i / 40, x = d.trueX + l * c - w * 0.918 * n - s.forward, y = d.trueY + l * n + w * 0.918 * c - s.side;
+            double along = x * hc + y * hn, across = -x * hn + y * hc, road = s.parallel ? s.right ? -across : across : along;
+            double line = s.parallel ? 0.918 : 2.15, beside = s.parallel ? Math.abs(along) - s.length / 2 : Math.abs(across) - 1.25;
+            // Outside the space (beside > 0) the row begins at the line; inside it the ends of the neighbours count.
+            least = Math.min(least, Math.hypot(Math.max(0, road - line), Math.max(0, -beside)) == 0 ? -Math.min(line - road, beside) : Math.hypot(Math.max(0, road - line), Math.max(0, -beside)));
+            least = Math.min(least, edge - road);
+        }
+        return least;
+    }
+
+    /** Nobody stops exactly parallel at the right distance: any reasonable place must do, in a narrow street too. */
+    @Test public void anyPlaceBesideTheSpaceWillDo() {
+        for (int kind = 0; kind < 2; kind++) for (double street : new double[]{3.6, 4.4, 5.2, 6.5}) {
+            Random random = new Random(11);
+            int tried = 0, fits = 0, bad = 0, most = 0, moves = 0, again = 0;
+            double near = 9, slow = 0, sum = 0;
+            String first = "";
+            for (int i = 0; i < 60; i++) {
+                boolean parallel = kind == 0, right = i % 2 == 0;
+                double turn = Math.toRadians(random.nextDouble() * 40 - 20), gap = 0.4 + random.nextDouble() * Math.max(0.1, street - 2.9), back = -5 + random.nextDouble() * 5, length = 5.5 + random.nextDouble();
+                double row = parallel ? 0.918 : 2.5, side = (right ? 1 : -1) * (gap + 0.918 + row);
+                ParkSpot spot = new ParkSpot(parallel, right, back, side, length).turned(turn);
+                double edge = row + street;
+                Driver d = new Driver(i);
+                if (free(d, spot, edge) < 0.12) continue;
+                tried++;
+                d.assist.begin(parallel, right);
+                d.assist.place(spot); d.assist.setEdge(edge);
+                long t = System.nanoTime(); d.assist.settle(); double ms = (System.nanoTime() - t) / 1e6; slow = Math.max(slow, ms); sum += ms;
+                if (!d.assist.confirm()) continue;
+                fits++; most = Math.max(most, d.assist.moves()); moves += d.assist.moves();
+                double dt = 0.05, close = 9; String end = "STUCK";
+                ParkAssist.Phase last = null; StringBuilder log = new StringBuilder();
+                for (int k = 0; k < 20000; k++) {
+                    ParkAssist.Phase p = d.assist.phase();
+                    if (p != last) { log.append(p).append(' '); last = p; if (p == ParkAssist.Phase.THINK) again++; }
+                    if (p == ParkAssist.Phase.DONE || p == ParkAssist.Phase.LOST) { end = p.name(); break; }
+                    double wanted = d.assist.wantedWheel() * 0.98, distance = d.assist.distance(), speed = 0;
+                    boolean steering = !d.assist.wheelReady();
+                    if (!steering && Math.abs(distance) > 0.03) speed = Math.signum(distance) * Math.min(3, 0.6 + 3 * Math.abs(distance));
+                    d.kmh += Math.max(-0.4, Math.min(0.4, speed - d.kmh));
+                    d.wheel += Math.max(-0.05, Math.min(0.05, Math.abs(d.kmh) < 0.3 || !steering ? wanted - d.wheel : 0));
+                    double c = d.wheel * LOCK, run = d.kmh / 3.6 * dt;
+                    d.trueX += run * Math.cos(d.trueHeading + c * run / 2); d.trueY += run * Math.sin(d.trueHeading + c * run / 2); d.trueHeading += c * run;
+                    close = Math.min(close, free(d, spot, edge));
+                    d.assist.update(d.kmh * 1.01, c * 0.99, -1, -1, dt);
+                }
+                near = Math.min(near, close);
+                if (!end.equals("DONE") || close < 0) { bad++; if (first.isEmpty()) first = i + " " + end + " " + close + " " + log.substring(0, Math.min(300, log.length())); }
+            }
+            System.out.printf("%s, street %.1f m: %d of %d fit, %d bad, closest %.0f cm, %.1f moves (most %d), search %.0f ms (longest %.0f), thought again %d %s%n", kind == 0 ? "kerb" : "bay", street, fits, tried, bad, near * 100, moves / (double) Math.max(1, fits), most, sum / Math.max(1, tried), slow, again, first);
+            assertTrue(first, bad <= (kind == 1 && street < 5 ? 1 : 0));
+            if (kind == 0 || street > 4) assertTrue(fits + " of " + tried, fits >= tried - 1);
+        }
     }
 }

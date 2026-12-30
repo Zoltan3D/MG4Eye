@@ -97,7 +97,7 @@ public final class MosaicChrome {
     public float topShiftMm(MosaicState m) { return TunePanel.aligning(m) ? TunePanel.alignShiftMm(m) : ParkPanel.SHIFT_MM; }
     /** Part of the space being placed that lies under the finger. */
     public ParkPanel.Grip parkGrip(MosaicState m, float x, float y) { return m.park == null || m.way != null ? ParkPanel.Grip.NONE : parkPanel.grip(m.park, cells(m)[0], x, y, s); }
-    public ParkSpot parkDrag(MosaicState m, ParkPanel.Grip grip, float dx, float dy) { return parkPanel.drag(m.park.spot(), grip, cells(m)[0], dx, dy); }
+    public ParkSpot parkDrag(MosaicState m, ParkPanel.Grip grip, float dx, float dy) { return parkPanel.drag(m.park, grip, cells(m)[0], dx, dy); }
 
     /** A finger moving over a setting; null when nothing follows it. */
     public Hit drag(MosaicState m, Hit started, float x) { return m.screen != MosaicState.Screen.TUNE || started.action != Action.TUNE_SET && started.action != Action.TUNE_TRY ? null : tuning.drag(m, started, width, s, x); }

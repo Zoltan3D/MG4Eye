@@ -11,9 +11,11 @@ import com.drivehub.kamera.steering.VehicleGeometry;
  */
 public final class ParkAssist {
     public enum Phase { PLACE, ALIGN, STEER_IN, ARC_IN, STEER_STRAIGHT, REVERSE_STRAIGHT, STEER_OUT, ARC_OUT, STEER_FORWARD, ARC_FORWARD, STEER_BACK, ARC_BACK, STEER_FINISH, FINISH, DONE, LOST,
-        OUT_STEER_FORWARD, OUT_FORWARD, OUT_STEER_BACK, OUT_BACK, FREE }
+        OUT_STEER_FORWARD, OUT_FORWARD, OUT_STEER_BACK, OUT_BACK, FREE,
+        /** Moves that bring the car to where the usual way in begins, and working them out again. */
+        SET_STEER, SET_MOVE, THINK }
     /** Why a space cannot be used from here. */
-    public enum Problem { NONE, TOO_SHORT, TOO_CLOSE, TOO_FAR, NOT_ALIGNED }
+    public enum Problem { NONE, TOO_SHORT, TOO_CLOSE, TOO_FAR, NOT_ALIGNED, SEARCHING, NO_ROOM }
 
     static final double AXLE_TO_REAR = VehicleGeometry.MG4.rearOverhangMm / 1000, LENGTH = VehicleGeometry.MG4.lengthMm / 1000,
             HALF_WIDTH = VehicleGeometry.MG4.widthMm / 2000, AXLE_TO_NOSE = LENGTH - AXLE_TO_REAR;
@@ -83,7 +85,7 @@ public final class ParkAssist {
     }
 
     // ---- driver ----
-    public void begin(boolean parallel, boolean right) { x = y = heading = 0; phase = Phase.PLACE; spot = home = ParkSpot.suggest(parallel, right); following = true; caught = false; check(); }
+    public void begin(boolean parallel, boolean right) { x = y = heading = 0; phase = Phase.PLACE; spot = home = ParkSpot.suggest(parallel, right); following = true; caught = false; edge = wall = Double.NaN; check(); }
 
     // ---- looking for a space ----
     /** Driving on this far from a chosen space means: not this one. */
@@ -137,18 +139,23 @@ public final class ParkAssist {
     /** New position of the space, given in the car's present frame. */
     public void place(ParkSpot wanted) {
         if (phase != Phase.PLACE) return;
+        // The other side of the road stays where it is on the ground.
+        double[] line = Double.isNaN(edge) || wanted.right != spot.right || wanted.parallel != spot.parallel ? null : edgeLine();
+        if (line == null) edge = Double.NaN;
         x = y = heading = 0;
         spot = wanted;
+        if (line != null) edge = Math.max(1, edgeAt((line[0] + line[2]) / 2, (line[1] + line[3]) / 2));
         // Put there by hand or on lines at a stop: that is where it lies, and where the next one is looked for.
         following = false; caught = false;
         home = wanted.leaving ? wanted : ParkSpot.suggest(wanted.parallel, wanted.right).edges(wanted.length);
         check();
     }
     public boolean confirm() {
+        if (phase == Phase.PLACE && problem != Problem.NONE && !spot.leaving && problem != Problem.NO_ROOM) { if (!search.busy() && !tried) seek(); while (search.busy()) think(100000); }
         shuffles = 0; following = caught = false;
         if (phase != Phase.PLACE || problem != Problem.NONE) return false;
-        phase = !spot.leaving ? Phase.ALIGN : forwardFirst ? Phase.OUT_STEER_FORWARD : Phase.OUT_STEER_BACK;
-        lastMove = false;
+        phase = !spot.leaving ? setting ? Phase.SET_STEER : Phase.ALIGN : forwardFirst ? Phase.OUT_STEER_FORWARD : Phase.OUT_STEER_BACK;
+        lastMove = false; piece = 0; gone = 0; wall = Double.NaN;
         step();
         return true;
     }
@@ -164,6 +171,7 @@ public final class ParkAssist {
     public void update(double signedKmh, double curvature, int rearCm, int frontCm, double seconds) {
         this.rearCm = rearCm;
         this.frontCm = frontCm;
+        if (search.busy()) think(SLICE);
         if (!Double.isFinite(signedKmh) || !Double.isFinite(curvature)) {
             if (guiding()) phase = Phase.LOST;
             return;
@@ -179,10 +187,13 @@ public final class ParkAssist {
         if (phase == Phase.PLACE) {
             if (!spot.leaving) look();
             if (run != 0) check();
+            else if (!tried && !following && !spot.leaving && problem != Problem.NONE && !search.busy() && idle >= 0.3) seek();
             return;
         }
         if (!guiding()) return;
-        if (Math.abs(signedKmh) > GIVE_UP_KMH) { phase = Phase.LOST; return; }
+        if (Math.abs(signedKmh) > GIVE_UP_KMH) { search.stop(); phase = Phase.LOST; return; }
+        gone += run;
+        if (phase == Phase.THINK) return;
         step();
     }
 
@@ -223,6 +234,7 @@ public final class ParkAssist {
             case OUT_STEER_BACK: case OUT_BACK: return in;
             case ARC_OUT: return -in * needed();
             case STEER_OUT: return -in;
+            case SET_STEER: case SET_MOVE: return bends[piece] * mirror();
             default: return 0;
         }
     }
@@ -241,7 +253,7 @@ public final class ParkAssist {
     /** Getting out: this forward move leads into the road. */
     public boolean lastMove() { return lastMove; }
     /** Changes of direction needed once reversing starts: 1 for a roomy space. */
-    public int moves() { return moves; }
+    public int moves() { return setting ? total : moves; }
     public boolean wheelReady() { return wheelAt(wantedWheel()); }
     /** The sensors see something closer than the plan allows. */
     public boolean obstacle() {
@@ -252,7 +264,7 @@ public final class ParkAssist {
     }
     private boolean shuffling() { return phase == Phase.OUT_FORWARD || phase == Phase.OUT_BACK || phase == Phase.ARC_FORWARD || phase == Phase.ARC_BACK; }
     /** A step that is driven, not one where only the wheel turns. */
-    public boolean moving() { return phase == Phase.ALIGN || phase == Phase.ARC_IN || phase == Phase.REVERSE_STRAIGHT || phase == Phase.ARC_OUT || shuffling() || phase == Phase.FINISH; }
+    public boolean moving() { return phase == Phase.ALIGN || phase == Phase.ARC_IN || phase == Phase.REVERSE_STRAIGHT || phase == Phase.ARC_OUT || shuffling() || phase == Phase.FINISH || phase == Phase.SET_MOVE; }
 
     /** Corners of the space seen from the present position of the car: forward, right, four times. */
     public double[] spotOutline() { return fromCar(rectangle(0, 0, spot.length, ParkSpot.WIDTH)); }
@@ -289,9 +301,10 @@ public final class ParkAssist {
     private double[] pose() {
         double h = spot.heading(), c = Math.cos(h), s = Math.sin(h), dx = x - spot.forward, dy = y - spot.side;
         double along = dx * c + dy * s - goalAxle(), across = -dx * s + dy * c;
-        double mirror = spot.parallel == spot.right ? -1 : 1;
+        double mirror = mirror();
         return new double[]{along, across * mirror, wrap(heading - h) * mirror};
     }
+    private double mirror() { return spot.parallel == spot.right ? -1 : 1; }
     /** Rear axle at the end of the reversing part, measured from the centre of the space. */
     private double goalAxle() { return spot.parallel ? -spot.length / 2 + REAR_GAP + AXLE_TO_REAR : goalOffset() - LENGTH / 2 + AXLE_TO_REAR; }
     private static double wrap(double a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
@@ -358,8 +371,15 @@ public final class ParkAssist {
     }
 
     private void check() {
+        search.stop(); setting = tried = false; far = limit();
         double[] q = pose();
         if (spot.leaving) { checkOut(q); return; }
+        direct(q);
+        // Only a standing car is worth the search: while rolling everything changes again at once.
+        if (problem != Problem.NONE && !following && !caught && Math.abs(kmh) < STOPPED_KMH) seek();
+    }
+    /** The usual way: roll straight on, then reverse in. */
+    private void direct(double[] q) {
         problem = Problem.NONE;
         planSwing(0);
         if (spot.parallel ? Math.abs(q[2]) > Math.toRadians(20) : q[2] < Math.toRadians(55) || q[2] > Math.toRadians(125)) { problem = Problem.NOT_ALIGNED; return; }
@@ -387,6 +407,261 @@ public final class ParkAssist {
         } else if (!Double.isFinite(s) || s < -5 || s > 10 || q[0] > 11) problem = Problem.TOO_FAR;
         else if (!clear(q, s)) problem = Problem.TOO_CLOSE;
     }
+
+    // ---- moves before the usual way ----
+    private static final int SLICE = 6000;
+    /** Room beyond the car that is tried first, on the side away from the row; more only when it saves moves. */
+    private static final double[] ROOMS = {0.6, 1.3, 2.4, 4.5};
+    private static final double MOST_SETUP = 34;
+    private final SetupSearch search = new SetupSearch();
+    /** The other side of the road from the middle of the space, given by the driver or met by the sensors; NaN when unknown. */
+    private double edge = Double.NaN, wall = Double.NaN;
+    /** Same, while planning, in the frame of {@link #pose()}. */
+    private double far = 1e9, reach, margin;
+    /** Kept to the other side of the road. */
+    private static final double EDGE_GAP = 0.15;
+    private boolean setting, tried, loose;
+    private int rethought;
+    /** Extra distance while searching, so that stopping a hand's width too early or late does not spoil the plan. */
+    private double reserve;
+    private boolean easy, coarse;
+    /** Steps looked at while searching: the measure for how long a slice takes. */
+    int effort;
+    private int attempt, blocked;
+    private Problem reason = Problem.NONE;
+    /** The plan being driven, the piece of it, and metres driven in this piece. */
+    private int[] ways = new int[0], bends = new int[0];
+    private double[] lengths = new double[0];
+    private int piece;
+    private double gone;
+    /** Best answer of the attempts so far. */
+    private int[] keptWays, keptBends;
+    private double[] keptLengths;
+    private double[] keptPlan;
+    private int keptRuns;
+
+    private double limit() { double e = Double.isNaN(wall) ? edge : Double.isNaN(edge) ? wall : Math.min(wall, edge); return Double.isNaN(e) ? 1e9 : spot.parallel ? e : e - goalAxle(); }
+    /** How far the car reaches out to the other side of the road in this position. */
+    private double out(double u, double v, double a) {
+        double c = Math.cos(a), n = Math.sin(a), most = -1e9;
+        for (int i = 0; i < 4; i++) { double l = i < 2 ? -AXLE_TO_REAR : AXLE_TO_NOSE, w = i % 2 == 0 ? HALF_WIDTH : -HALF_WIDTH; most = Math.max(most, spot.parallel ? v + l * n + w * c : u + l * c - w * n); }
+        return most;
+    }
+    /** Something has to be driven before the usual way begins. */
+    public boolean setting() { return setting && (phase == Phase.PLACE || phase == Phase.SET_STEER || phase == Phase.SET_MOVE); }
+    /** That next piece goes forwards. */
+    public boolean ahead() { return setting && ways[piece] > 0; }
+    public boolean searching() { return search.busy(); }
+    /** Works the present question out to the end. */
+    void settle() { while (search.busy()) think(100000); }
+
+    private void seek() {
+        tried = true; loose = false; rethought = 0; reason = problem; keptPlan = null; attempt = -1; blocked = 0;
+        problem = Problem.SEARCHING;
+        if (!again()) problem = reason;
+    }
+    /** Next attempt with more room; false when there is none left. */
+    private boolean again() {
+        double[] q = pose();
+        double free = limit(), now = out(q[0], q[1], q[2]);
+        while (++attempt < ROOMS.length) {
+            far = now + ROOMS[attempt];
+            boolean all = far >= free;
+            if (all) { far = Math.max(free - (loose ? 0.06 : EDGE_GAP), now + 0.02); attempt = ROOMS.length; }
+            if (!wayIn()) { if (all) return false; continue; }
+            margin = loose ? 0.09 : 0.15;
+            // Already nearer than that: then as near as it stands, and while driving a little nearer still.
+            double least = phase == Phase.THINK ? -0.06 : 0;
+            while (touches(q[0], q[1], q[2])) { margin -= 0.05; if (margin < least - 1e-6) return false; }
+            search.start(this, q, 1 / (lock * 0.97), blocked, MOST_SETUP);
+            return true;
+        }
+        return false;
+    }
+    /** Ways to drive the last part, most forgiving first: angle, u, v, moves, side gap. Worked out once for each length. */
+    private final double[][] ends = new double[3][];
+    private double endsFor = -1;
+    private static final double[][] GOOD = {{2.2, 0}, {2.5, 0}, {2.8, 0}, {3.2, 0}, {3.6, 0}, {2.3, 0.12}, {2.7, 0.2}, {3.1, 0.3}, {2.6, -0.1}, {3.0, -0.1}};
+    private boolean wayIn() {
+        planSwing(0);
+        if (!spot.parallel) return true;
+        if (spot.length < SHORTEST) return false;
+        if (endsFor == spot.length) return ends[0] != null;
+        endsFor = spot.length;
+        java.util.Arrays.fill(ends, null);
+        double[] marks = new double[ends.length];
+        double was = far;
+        far = 1e9;
+        for (int i = 0; i < SIDE_GAPS.length; i++) for (int w = 0; w <= SWINGS.length; w++) {
+            sideGap = SIDE_GAPS[i];
+            if (w < SWINGS.length) planSwing(SWINGS[w]);
+            else { if (!shuffle(i)) continue; double[] p = plans[i]; plan(p[1], p[2], p[3], (int) p[0]); }
+            double mark = -2.5 * (moves - 1) + sideGap;
+            int good = 0;
+            for (double[] g : GOOD) if (fits(new double[]{4, g[0], g[1]})) good++;
+            if (good == 0) continue;
+            mark += good;
+            double[] end = {swing, baseU, baseV, moves, sideGap};
+            for (int k = 0; k < ends.length; k++) if (ends[k] == null || mark > marks[k]) { double[] e = ends[k]; double m = marks[k]; ends[k] = end; marks[k] = mark; if (e == null) break; end = e; mark = m; }
+        }
+        far = was;
+        return ends[0] != null;
+    }
+    private void use(double[] end) { plan(end[0], end[1], end[2], (int) end[3]); sideGap = end[4]; }
+    /** For the search: metres to roll straight on before the usual way in works from here, NaN when it does not. */
+    double finish(double u, double v, double a) {
+        double wide = easy ? 0.1 : 0;
+        if (spot.parallel ? a < -0.35 - wide || a > 0.75 + wide || v < 1.4 - wide || v > 5 + wide : a < 0.2 - wide || a > 2.6 + wide) return Double.NaN;
+        if (!spot.parallel) return last(u, v, a);
+        for (double[] end : ends) {
+            if (end == null) break;
+            use(end);
+            double s = last(u, v, a);
+            if (!Double.isNaN(s)) return s;
+        }
+        return Double.NaN;
+    }
+    private double last(double u, double v, double a) {
+        double[] q = shift(new double[]{u, v, a});
+        if (spot.parallel && q[1] < radius() * (1 - Math.cos(a))) return Double.NaN;
+        double s = runUp(q);
+        if (!(s > (easy ? -8 : -7) && s < (easy ? 6 : 5))) return Double.NaN;
+        for (double part = Math.signum(s) * 0.4; Math.abs(part) < Math.abs(s) + 0.39; part += Math.signum(s) * 0.4) { double m = Math.abs(part) > Math.abs(s) ? s : part; if (touches(u + m * Math.cos(a), v + m * Math.sin(a), a)) return Double.NaN; }
+        reserve = easy ? 0 : loose ? 0.02 : 0.07;
+        coarse = search.busy();
+        boolean good = clear(new double[]{u, v, a}, s);
+        coarse = false;
+        reserve = 0;
+        return good ? s : Double.NaN;
+    }
+    /** For the search: too near to a neighbour, the kerb or the other side of the road. */
+    boolean touches(double u, double v, double a) {
+        effort++;
+        return out(u, v, a) > far || spot.parallel && kerb(v, a) || meets(u, v, a, margin, spot.parallel ? HALF_WIDTH : 0, spot.parallel ? 0 : -0.35);
+    }
+    private void think(int budget) {
+        if (!search.work(budget)) return;
+        boolean guided = phase == Phase.THINK;
+        if (search.found()) {
+            if (spot.parallel) finish(search.lastU(), search.lastV(), search.lastA());
+            int runs = search.runs + moves - 1;
+            if (keptPlan == null || runs < keptRuns) {
+                keptRuns = runs; keptPlan = new double[]{swing, baseU, baseV, moves, sideGap, far};
+                keptWays = java.util.Arrays.copyOf(search.direction, search.count); keptBends = java.util.Arrays.copyOf(search.bend, search.count); keptLengths = java.util.Arrays.copyOf(search.length, search.count);
+            }
+        }
+        // Some more room is taken when it saves a move, a lot of it only when nothing else will do.
+        int few = attempt > 1 ? 3 : spot.parallel ? (int) ends[0][3] : 1;
+        if ((keptPlan == null || keptRuns > few) && again()) return;
+        if (keptPlan == null && !loose) { loose = true; attempt = -1; if (again()) return; }
+        if (keptPlan == null) {
+            if (guided) phase = Phase.LOST;
+            problem = !Double.isNaN(edge) && reason != Problem.TOO_SHORT ? Problem.NO_ROOM : reason;
+            return;
+        }
+        plan(keptPlan[0], keptPlan[1], keptPlan[2], (int) keptPlan[3]); sideGap = keptPlan[4]; far = keptPlan[5];
+        ways = keptWays; bends = keptBends; lengths = keptLengths; piece = 0;
+        problem = Problem.NONE; setting = ways.length > 0; total = keptRuns;
+        if (guided) go(setting ? Phase.SET_STEER : Phase.ALIGN);
+    }
+    private int total;
+    private void again(int blockedWay) {
+        reason = Problem.TOO_CLOSE; keptPlan = null; attempt = -1; blocked = blockedWay; loose = false; go(Phase.THINK);
+        if (++rethought > 12) { phase = Phase.LOST; return; }
+        if (again()) return;
+        loose = true; attempt = -1;
+        if (!again()) phase = Phase.LOST;
+    }
+    /** The rest of the plan still works from where the car really is. */
+    private boolean stillGood(int next) {
+        double[] q = pose();
+        double u = q[0], v = q[1], a = q[2], r = 1 / (lock * 0.97), had = margin;
+        double wide = far;
+        easy = true;
+        margin = Math.max(-0.03, margin - (loose ? 0.04 : 0.08)); far += loose ? 0.03 : 0.08;
+        try {
+            for (int i = next; i < ways.length; i++) for (double m = 0; m < lengths[i]; m += 0.2) { double t = bends[i] * 0.2 * ways[i] / r; u += 0.2 * ways[i] * Math.cos(a + t / 2); v += 0.2 * ways[i] * Math.sin(a + t / 2); a += t; if (touches(u, v, a)) return false; }
+            return !Double.isNaN(finish(u, v, a));
+        } finally { easy = false; margin = had; far = wide; }
+    }
+
+    /** Stopped a little early or late: the pieces still to come make up for it, so that the plan stays the same for the driver. */
+    private boolean repaired(int next) {
+        if (stillGood(next)) return true;
+        int last = ways.length - 1;
+        double end = lengths[last], before = last > next ? lengths[last - 1] : 0;
+        for (int i = 1; i < 121; i++) {
+            // Small changes first: 0, +1, -1, +2, -2 ... tenths of a metre.
+            int a = i % 11, b = last > next ? i / 11 : 0;
+            lengths[last] = end + (a % 2 == 1 ? 1 : -1) * (a + 1) / 2 * 0.1;
+            if (last > next) lengths[last - 1] = before + (b % 2 == 1 ? 1 : -1) * (b + 1) / 2 * 0.1;
+            if (lengths[last] > 0.15 && (last == next || lengths[last - 1] > 0.15) && stillGood(next)) return true;
+            if (last == next && i == 10) break;
+        }
+        lengths[last] = end;
+        if (last > next) lengths[last - 1] = before;
+        return false;
+    }
+
+    // ---- the other side of the road ----
+    /** Metres from the middle of the space to where the road ends; NaN when nothing limits it. */
+    public double edge() { return edge; }
+    public void setEdge(double metres) {
+        if (phase != Phase.PLACE || spot.leaving) return;
+        double[] q = pose();
+        double least = out(q[0], q[1], q[2]) + (spot.parallel ? 0 : goalAxle()) + 0.05;
+        edge = metres > 10 ? Double.NaN : Math.max(least, metres);
+        check();
+    }
+    /** What the plan needs on that side, or the limit given by the driver; metres from the middle of the space. */
+    public double edgeNeeded() {
+        if (!Double.isNaN(edge)) return edge;
+        double most = -1e9;
+        for (double[] p : course()) most = Math.max(most, out(p[0], p[1], p[2]));
+        return most + (spot.parallel ? 0 : goalAxle());
+    }
+    /** Room needed beside the car as it stands now. */
+    public double roomNeeded() { double[] q = pose(); return Math.max(0, edgeNeeded() - out(q[0], q[1], q[2]) - (spot.parallel ? 0 : goalAxle())); }
+    /** That line on the ground seen from the car: forward, right, twice. */
+    public double[] edgeLine() {
+        double e = edgeNeeded(), l = 7;
+        return e < -100 ? null : fromCar(spot.parallel ? points(-l, -e * mirrorSide(), l, -e * mirrorSide()) : points(e, -l, e, l));
+    }
+    /** Along the space, towards the road is on the left of a car parked at the right. */
+    private double mirrorSide() { return spot.right ? 1 : -1; }
+    public double edgeAt(double forward, double side) {
+        ParkSpot s = spot();
+        double c = Math.cos(s.heading()), n = Math.sin(s.heading()), dx = forward - s.forward, dy = side - s.side;
+        return spot.parallel ? -(-dx * n + dy * c) * mirrorSide() : dx * c + dy * n;
+    }
+    /** All positions still to come, from the present one, in the frame of {@link #pose()}. */
+    private java.util.List<double[]> course() {
+        java.util.List<double[]> out = new java.util.ArrayList<>();
+        double[] q = pose();
+        double u = q[0], v = q[1], a = q[2], r = 1 / (lock * 0.97);
+        out.add(new double[]{u, v, a});
+        boolean before = phase == Phase.PLACE || phase == Phase.SET_STEER || phase == Phase.SET_MOVE;
+        if (before && setting) for (int i = phase == Phase.PLACE ? 0 : piece; i < ways.length; i++) {
+            double rest = lengths[i] - (phase == Phase.SET_MOVE && i == piece ? Math.abs(gone) : 0);
+            for (double m = 0; m < rest - 0.05; m += 0.2) { double t = bends[i] * 0.2 * ways[i] / r; u += 0.2 * ways[i] * Math.cos(a + t / 2); v += 0.2 * ways[i] * Math.sin(a + t / 2); a += t; out.add(new double[]{u, v, a}); }
+        }
+        if (before || phase == Phase.ALIGN) { double[] p = shift(new double[]{u, v, a}); double s = runUp(p); if (Double.isFinite(s)) { u += s * Math.cos(a); v += s * Math.sin(a); out.add(new double[]{u, v, a}); trace = out; clear(new double[]{u, v, a}, 0); trace = null; } }
+        return out;
+    }
+    private java.util.List<double[]> trace;
+    /** The way still to go, middle of the car, seen from it: forward, right, forward, right... */
+    public double[] way() {
+        java.util.List<double[]> way = course();
+        double[] out = new double[way.size() * 2];
+        double h = spot.heading(), c = Math.cos(h), n = Math.sin(h), g = goalAxle();
+        for (int i = 0; i < way.size(); i++) {
+            double[] p = way.get(i);
+            double u = p[0] + ParkSpot.CAR_MIDDLE * Math.cos(p[2]) + g, v = (p[1] + ParkSpot.CAR_MIDDLE * Math.sin(p[2])) * mirror();
+            out[2 * i] = spot.forward + u * c - v * n; out[2 * i + 1] = spot.side + u * n + v * c;
+        }
+        return fromCar(out);
+    }
+
 
     private boolean search(double[] q, int level) {
         for (double angle : SWINGS) { planSwing(angle); if (fits(q)) return true; }
@@ -495,7 +770,9 @@ public final class ParkAssist {
         double[] bend = spot.parallel ? sBend(shift(new double[]{u, v, a})[1], a) : null;
         double straight = bend == null ? 0 : bend[1];
         boolean out = false, forward = false;
+        if (coarse) ds = 0.12;
         for (int i = 0; i < 900; i++) {
+            effort++;
             double k;
             if (spot.parallel) {
                 if (!out && a < bend[0] - 1e-3) k = -1 / inner();
@@ -512,19 +789,27 @@ public final class ParkAssist {
             } else if (a > 0.01) k = 1 / r;
             else { if (u <= 0) return true; k = 0; }
             u -= ds * Math.cos(a); v -= ds * Math.sin(a); a -= ds * k;
-            if (hits(u, v, a, moves > 2 ? 0.02 : 0)) return false;
+            if (trace != null) { trace.add(new double[]{u, v, a}); continue; }
+            if (out(u, v, a) > far || hits(u, v, a, moves > 2 ? 0.02 : 0)) return false;
         }
         return false;
     }
 
-    private boolean hits(double u, double v, double a, double gap) {
-        // Neighbours: in front of and behind a kerb space, or on both sides of a bay.
-        double rearEnd = -AXLE_TO_REAR - REAR_GAP - (spot.parallel ? 0 : shift()), frontEnd = rearEnd + spot.length, c = Math.cos(a), s = Math.sin(a);
-        for (int i = 0; i <= 20; i++) for (int side = -1; side <= 1; side += 2) {
-            double l = -AXLE_TO_REAR + LENGTH * i / 20, w = side * HALF_WIDTH, pu = u + l * c - w * s, pv = v + l * s + w * c;
-            if (spot.parallel) {
-                if (pv < HALF_WIDTH + sideGap && (pu > frontEnd - gap && pu < frontEnd + 5 || pu < rearEnd - 0.02 + gap)) return true;
-            } else if (Math.abs(pv) > ParkSpot.WIDTH / 2 + 0.15 && pu < frontEnd - 0.35) return true;
+    private boolean hits(double u, double v, double a, double gap) { return meets(u, v, a, reserve, spot.parallel ? HALF_WIDTH + sideGap : 0, spot.parallel ? gap : -0.35); }
+    /**
+     * The body, grown by a margin, against the neighbours: in front of and behind a kerb space, or on both sides of a bay.
+     * @param line how far the neighbours reach towards the road @param gap kept to their ends, or how far they stay behind the line
+     */
+    private boolean meets(double u, double v, double a, double grown, double line, double gap) {
+        double rearEnd = -AXLE_TO_REAR - REAR_GAP - (spot.parallel ? 0 : shift()), frontEnd = rearEnd + spot.length, c = Math.cos(a), n = Math.sin(a);
+        double back = -AXLE_TO_REAR - grown, nose = AXLE_TO_NOSE + grown, half = HALF_WIDTH + grown;
+        for (int i = 0; i < 4; i++) {
+            double l = i < 2 ? back : nose, w = i % 2 == 0 ? half : -half, pu = u + l * c - w * n, pv = v + l * n + w * c;
+            if (spot.parallel ? pv < line && (pu > frontEnd - gap || pu < rearEnd - 0.02 + gap) : Math.abs(pv) > ParkSpot.WIDTH / 2 + 0.15 && pu < frontEnd + gap) return true;
+        }
+        for (int i = -1; i <= 1; i += 2) {
+            double du = (spot.parallel ? i > 0 ? frontEnd - gap : rearEnd - 0.02 + gap : frontEnd + gap) - u, dv = (spot.parallel ? line : i * (ParkSpot.WIDTH / 2 + 0.15)) - v, l = du * c + dv * n, w = -du * n + dv * c;
+            if (l > back && l < nose && Math.abs(w) < half) return true;
         }
         return false;
     }
@@ -563,9 +848,27 @@ public final class ParkAssist {
             double[] q = phase == Phase.FINISH ? pose() : reversing();
             double r = radius(), k = Math.abs(curvature), real = k > 0.6 * lock ? 1 / k : r;
             switch (phase) {
+                case SET_STEER:
+                    distance = 0;
+                    if (wheelAt(wantedWheel())) { go(Phase.SET_MOVE); gone = 0; }
+                    break;
+                case SET_MOVE: {
+                    double rest = lengths[piece] - gone * ways[piece];
+                    left(ways[piece] * Math.max(0, rest));
+                    int near = ways[piece] > 0 ? frontCm : rearCm;
+                    // Standing before something that was not in the plan: it goes on from here in another way.
+                    if (rest > 0.2 && near > 0 && near < 45 && idle > 1.2) { double[] at = pose(); if (ways[piece] > 0) wall = out(at[0], at[1], at[2]) + 0.1 + (spot.parallel ? 0 : goalAxle()); again(ways[piece]); return; }
+                    if (!reached(rest, stopped)) break;
+                    if (++piece < ways.length) { if (repaired(piece)) go(Phase.SET_STEER); else { piece--; if (!stopped) break; again(0); return; } break; }
+                    piece--;
+                    if (!stopped) break;
+                    setting = false;
+                    if (stillGood(ways.length)) go(Phase.ALIGN); else { again(0); return; }
+                    break;
+                }
                 case ALIGN: {
                     double s = runUp(q);
-                    if (!Double.isFinite(s)) { phase = Phase.LOST; return; }
+                    if (!Double.isFinite(s)) { again(0); return; }
                     left(s);
                     if (Math.abs(s) < ON_POINT && stopped) go(Phase.STEER_IN);
                     break;

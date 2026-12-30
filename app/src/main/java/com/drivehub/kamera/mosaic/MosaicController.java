@@ -363,6 +363,7 @@ public final class MosaicController {
     }
     /** The finger moves the space; lines are looked for once it lets go. */
     public void parkMoved(ParkSpot spot) {
+        if (spot == null) return;
         // Moved again right after it jumped onto a line: the driver knows better.
         if (state.onLines) stubborn = true;
         outSensors = "";

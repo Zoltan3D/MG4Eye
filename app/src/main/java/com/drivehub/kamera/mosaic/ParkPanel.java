@@ -11,7 +11,7 @@ import com.drivehub.kamera.steering.VehicleGeometry;
  * time in letters that can be read at a glance. Stateless apart from its geometry.
  */
 public final class ParkPanel {
-    public enum Grip { NONE, WHOLE, FRONT, REAR }
+    public enum Grip { NONE, WHOLE, FRONT, REAR, EDGE }
     /** Ground shown from top to bottom, and its middle behind the middle of the car. */
     public static final float SPAN_MM = 13400, SHIFT_MM = 2500;
     private static final double AXLE_BEHIND_MIDDLE = VehicleGeometry.MG4.lengthMm / 2000 - VehicleGeometry.MG4.rearOverhangMm / 1000;
@@ -50,11 +50,27 @@ public final class ParkPanel {
             if (Math.abs(x - px(c, p.side)) < 90 * s && Math.min(front, rear) < 42 * s) return front < rear ? Grip.FRONT : Grip.REAR;
         }
         if (p.leaving) return Grip.NONE;
+        float[] e = edge(a, c);
+        if (e != null && away(e, x, y) < 40 * s) return Grip.EDGE;
         // Anywhere else moves the space: a big finger on a small rectangle must not miss.
         return Grip.WHOLE;
     }
-    ParkSpot drag(ParkSpot p, Grip grip, int[] c, float dx, float dy) {
+    /** Other side of the road on the screen; null while nothing is known about it. */
+    private static float[] edge(ParkAssist a, int[] c) {
+        if (a.phase() != Phase.PLACE || a.spot().leaving || a.following() || a.caught() || a.problem() != ParkAssist.Problem.NONE && Double.isNaN(a.edge())) return null;
+        double[] line = a.edgeLine();
+        return line == null ? null : screen(c, line);
+    }
+    private static float away(float[] l, float x, float y) {
+        float dx = l[2] - l[0], dy = l[3] - l[1], t = ((x - l[0]) * dx + (y - l[1]) * dy) / (dx * dx + dy * dy);
+        t = Math.max(0, Math.min(1, t));
+        return (float) Math.hypot(l[0] + t * dx - x, l[1] + t * dy - y);
+    }
+    /** @return the space at its new place, null when the other side of the road was moved instead */
+    ParkSpot drag(ParkAssist a, Grip grip, int[] c, float dx, float dy) {
         double forward = -dy / scale(c), side = dx / scale(c);
+        ParkSpot p = a.spot();
+        if (grip == Grip.EDGE) { double[] l = a.edgeLine(); if (l != null) a.setEdge(a.edgeAt((l[0] + l[2]) / 2 + forward, (l[1] + l[3]) / 2 + side)); return null; }
         switch (grip) {
             case FRONT: return p.edgeTo(true, p.forward + p.length / 2 + forward);
             case REAR: return p.edgeTo(false, p.forward - p.length / 2 + forward);
@@ -105,16 +121,16 @@ public final class ParkPanel {
         if (m.way != null) { way(p, m, top, width, height, rail, s); return; }
         ParkAssist a = m.park;
         boolean fr = m.french, placing = a.phase() == Phase.PLACE, good = a.problem() == ParkAssist.Problem.NONE;
-        int color = placing && a.following() ? MosaicChrome.TEXT : !placing || good ? MosaicChrome.GREEN : MosaicChrome.AMBER;
-        if (a.phase() != Phase.LOST) { space(p, a, top, color, placing, s); if (m.charging) charger(p, a, top, s); }
+        int color = placing && (a.following() || a.searching()) ? MosaicChrome.TEXT : !placing || good ? MosaicChrome.GREEN : MosaicChrome.AMBER;
+        if (a.phase() != Phase.LOST) { space(p, a, top, color, placing, s); course(p, a, top, s); if (m.charging) charger(p, a, top, s); }
         float[] r = panel(width, height, rail, s);
         p.fillRound(r[0], r[1], r[2], r[3], 20 * s, 0xFF12161C);
         float x = r[0] + 28 * s, y = r[1];
         if (placing) {
-            p.text(a.spot().leaving ? fr ? "Vérifie les deux bouts du cadre" : "Check both ends of the frame" : a.following() ? fr ? "Avance, le cadre te suit" : "Drive on, the frame comes along" : a.caught() ? fr ? "Place vue : arrête-toi" : "Space seen: stop here" : good ? fr ? "Passe en marche arrière" : "Select reverse" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+            p.text(a.spot().leaving ? fr ? "Vérifie les deux bouts du cadre" : "Check both ends of the frame" : a.following() ? fr ? "Avance, le cadre te suit" : "Drive on, the frame comes along" : a.caught() ? fr ? "Place vue : arrête-toi" : "Space seen: stop here" : a.searching() ? fr ? "Je cherche comment entrer…" : "Looking for a way in…" : good ? a.ahead() ? fr ? "Ça passe, avance d’abord" : "It fits, forward first" : fr ? "Passe en marche arrière" : "Select reverse" : a.problem() == ParkAssist.Problem.NO_ROOM ? fr ? "Trop étroit d’ici" : "Too narrow from here" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
             p.circle(x + 9 * s, y + 104 * s, 9 * s, color);
             String cable = (fr ? "Câble : " : "Cable: ") + metres(a.cable(), fr) + (fr ? " · touche la borne pour la placer" : " · tap the charger to place it");
-            p.text(m.charging && good ? cable : (a.following() ? fr ? "Arrête-toi quand il est sur la place" : "Stop when it lies on the space" : verdict(a, fr) + (m.onLines ? fr ? " · calé sur les lignes" : " · on the lines" : good && !a.spot().leaving ? fr ? " · glisse-le si besoin" : " · drag it if needed" : "")), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
+            p.text(m.charging && good ? cable : (a.following() ? fr ? "Arrête-toi quand il est sur la place" : "Stop when it lies on the space" : verdict(a, fr) + (a.searching() ? "" : good && a.setting() ? (fr ? " · il faut " + metres(a.roomNeeded(), true) + " libres à " + (a.spot().right ? "gauche" : "droite") : " · needs " + metres(a.roomNeeded(), false) + " free on the " + (a.spot().right ? "left" : "right")) : m.onLines ? fr ? " · calé sur les lignes" : " · on the lines" : good && !a.spot().leaving ? fr ? " · glisse-le si besoin" : " · drag it if needed" : "")), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
             key(p, button(0, width, height, rail, s), a.spot().leaving ? fr ? "Sortir" : "Get out" : m.charging ? fr ? "Borne" : "Charger" : a.spot().parallel ? fr ? "Créneau" : "Kerb" : fr ? "Bataille" : "Bay", false, true, s);
             key(p, button(1, width, height, rail, s), a.spot().right ? fr ? "À droite" : "Right" : fr ? "À gauche" : "Left", false, true, s);
             key(p, button(2, width, height, rail, s), fr ? "C’est parti" : "Start", true, good, s);
@@ -124,6 +140,7 @@ public final class ParkPanel {
             boolean done = a.phase() != Phase.LOST, free = a.phase() == Phase.FREE;
             p.text(free ? fr ? "Tu peux y aller" : "You are out" : done ? fr ? "C’est garé" : "Parked" : fr ? "Aide arrêtée" : "Help stopped", x, y + 56 * s, 46 * s, true, Painter.LEFT, done ? MosaicChrome.GREEN : MosaicChrome.AMBER);
             p.text(free ? fr ? "Angle mort, puis redresse dans ta voie." : "Check your blind spot, then straighten up." : done ? m.charging ? fr ? "La trappe est à l’arrière gauche. Câble : " + metres(a.cable(), true) : "The flap is at the rear left. Cable: " + metres(a.cable(), false) : fr ? "Vérifie les distances, puis mets-toi en P." : "Check the distances, then select P."
+                    : a.problem() != ParkAssist.Problem.NONE ? fr ? "Je ne vois plus de passage. Déplace-toi un peu et recommence." : "No way in from here. Move a little and start again."
                     : fr ? "Trop vite, ou position perdue. Continue à la caméra." : "Too fast, or position lost. Go on with the camera.", x, y + 118 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);
             key(p, button(2, width, height, rail, s), fr ? "Recommencer" : "Start again", false, true, s);
             return;
@@ -192,6 +209,29 @@ public final class ParkPanel {
         if (go != null) key(p, button(2, width, height, rail, s), go, true, true, s);
     }
     private static boolean within(int[] c, float[] xy, int i) { return xy[i] > c[0] + 4 && xy[i] < c[0] + c[2] - 4 && xy[i + 1] > c[1] + 4 && xy[i + 1] < c[1] + c[3] - 4; }
+
+    /** The way there, when it takes more than reversing, and how far out the nose will swing. */
+    private static void course(Painter p, ParkAssist a, int[] c, float s) {
+        if (a.setting()) {
+            float[] on = screen(c, a.way());
+            for (int i = 2; i < on.length; i += 2) if (within(c, on, i - 2) && within(c, on, i)) p.polyline(new float[]{on[i - 2], on[i - 1], on[i], on[i + 1]}, false, 5 * s, MosaicChrome.accent());
+        }
+        float[] e = edge(a, c);
+        if (e == null) return;
+        float dx = e[2] - e[0], dy = e[3] - e[1], l = (float) Math.hypot(dx, dy), best = 1e9f, hx = 0, hy = 0;
+        boolean seen = false;
+        for (float t = 0; t + 16 * s < l; t += 30 * s) {
+            float[] dash = {e[0] + dx * t / l, e[1] + dy * t / l, e[0] + dx * (t + 16 * s) / l, e[1] + dy * (t + 16 * s) / l};
+            if (!within(c, dash, 0) || !within(c, dash, 2)) continue;
+            p.polyline(dash, false, 4 * s, 0xD0FFFFFF);
+            float d = Math.abs(dash[1] - c[1] - c[3] * 0.45f) + Math.abs(dash[0] - c[0] - c[2] * 0.5f);
+            if (d < best) { best = d; hx = dash[0]; hy = dash[1]; seen = true; }
+        }
+        if (!seen) return;
+        p.circle(hx, hy, 17 * s, 0xFFFFFFFF);
+        float nx = -dy / l, ny = dx / l;
+        for (int i = -1; i <= 1; i += 2) p.polyline(new float[]{hx + i * nx * 4 * s - ny * 6 * s, hy + i * ny * 4 * s + nx * 6 * s, hx + i * nx * 10 * s, hy + i * ny * 10 * s, hx + i * nx * 4 * s + ny * 6 * s, hy + i * ny * 4 * s - nx * 6 * s}, false, 3 * s, INK);
+    }
 
     private static void space(Painter p, ParkAssist a, int[] c, int color, boolean placing, float s) {
         float[] space = clip(c, screen(c, a.spotOutline())), goal = clip(c, screen(c, a.goalOutline()));
@@ -284,7 +324,9 @@ public final class ParkPanel {
     private static String verdict(ParkAssist a, boolean fr) {
         switch (a.problem()) {
             case TOO_SHORT: if (a.spot().leaving) return fr ? "Trop serré pour sortir sans toucher" : "Too tight to get out without touching"; return fr ? "Place trop courte : " + metres(a.spot().length, true) : "Too short: " + metres(a.spot().length, false);
-            case TOO_CLOSE: return fr ? "Tu es trop près de la rangée, écarte-toi" : "Too close to the row, move away";
+            case TOO_CLOSE: return fr ? "Trop collé à la rangée pour tourner" : "Too close to the row to turn";
+            case NO_ROOM: return fr ? "Avance un peu, ou écarte la ligne pointillée" : "Move a little, or shift the dashed line";
+            case SEARCHING: return fr ? "Un instant" : "One moment";
             case TOO_FAR: return fr ? "La place est trop loin d’ici" : "The space is too far from here";
             case NOT_ALIGNED: return fr ? "Mets-toi parallèle à la rangée" : "Line up with the row first";
             default:
@@ -302,6 +344,8 @@ public final class ParkPanel {
         if (!a.wheelReady()) hold = wanted == 0 ? fr ? "Remets le volant droit" : "Straighten the wheel" : (fr ? "Braque plus " : "Turn further ") + side;
         if (a.brake()) return new String[]{"Stop", a.moving() ? hold : wanted == 0 ? fr ? "Puis remets le volant droit" : "Then straighten the wheel" : (fr ? "Puis braque à fond " : "Then full lock ") + side, ""};
         switch (a.phase()) {
+            case THINK: return new String[]{fr ? "Je recalcule…" : "Working it out…", fr ? "Reste à l’arrêt" : "Stay where you are", null};
+            case SET_STEER: return new String[]{wanted == 0 ? fr ? "Remets le volant droit" : "Straighten the wheel" : (fr ? "Braque à fond " : "Full lock ") + side, a.ahead() ? fr ? "Puis avance, en D" : "Then forward, in D" : fr ? "Puis recule, en R" : "Then back, in R", null};
             case STEER_IN: case STEER_OUT:
                 return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, a.phase() == Phase.STEER_IN ? fr ? "Puis passe en marche arrière" : "Then select reverse" : fr ? "Reste en marche arrière" : "Stay in reverse", null};
             case STEER_BACK: return new String[]{(fr ? "Braque à fond " : "Full lock ") + side, fr ? "Puis passe en marche arrière" : "Then select reverse", null};
