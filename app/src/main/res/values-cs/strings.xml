@@ -408,7 +408,8 @@
     <string name="update_manual">Nainstalovat ručně (otevře Stažené soubory)</string>
     <string name="update_current">Máte nejnovější verzi.</string>
     <string name="update_available">Nová verze je připravena. Stačí jedno klepnutí: MG4Eye se zavře a sama znovu otevře.</string>
-    <string name="update_offline">Žádná odpověď. Je auto online?</string>
+    <string name="update_on_stick">Nová verze je na USB klíči. Stačí jedno klepnutí: MG4Eye se zavře a sama znovu otevře.</string>
+    <string name="update_offline">Žádná odpověď. Je auto online? Nabídne se tu i balíček MG4Eye zkopírovaný na USB klíč.</string>
     <string name="update_downloading">Stahování… %1$d %%</string>
     <string name="update_waiting">Připraveno. Nainstaluje se, jakmile auto zastaví.</string>
     <string name="update_installing">Instalace… MG4Eye se zavře a sama znovu otevře.</string>

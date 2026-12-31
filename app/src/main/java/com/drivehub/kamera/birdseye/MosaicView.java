@@ -100,6 +100,7 @@ public final class MosaicView extends FrameLayout {
     private PdcSnapshot sensors = PdcSnapshot.EMPTY, trial;
     private final com.drivehub.kamera.steering.SteeringModel wheel = new com.drivehub.kamera.steering.SteeringModel();
     private long idleMs;
+    private final com.drivehub.kamera.helper.vehiclesensors.FineSpeed fine;
     private android.media.ToneGenerator tone;
 
     public MosaicView(Context context, Host host) {
@@ -107,8 +108,11 @@ public final class MosaicView extends FrameLayout {
         this.host = host;
         setClickable(true);
         prefs = UiPrefs.getPrefs(context);
+        fine = new com.drivehub.kamera.helper.vehiclesensors.FineSpeed(context);
+        step = new com.drivehub.kamera.helper.vehiclesensors.SpeedStep(prefs.getString(KEY_STEP, ""));
         controller = new MosaicController(new TuneStore(prefs));
         state = controller.state;
+        aligned = state.align.format(); // The first picture already has it.
         state.zoneMs = java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis());
         state.french = "fr".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
         renderer.setPdcGeometry(pdc);
@@ -191,6 +195,7 @@ public final class MosaicView extends FrameLayout {
         prefs.registerOnSharedPreferenceChangeListener(preferences);
         applyPreferences();
         gl.onResume();
+        fine.start();
         updateBlocked();
         if (!state.reversing) com.drivehub.kamera.ota.OtaWatch.check(getContext(), version -> {
             state.update = version;
@@ -225,6 +230,7 @@ public final class MosaicView extends FrameLayout {
         CameraHandoffController.demand("mosaic", false);
         steering = SteeringSnapshot.EMPTY;
         guidance.reset();
+        fine.stop();
         if (tone != null) { tone.release(); tone = null; }
         gl.onPause();
         stopSource();
@@ -263,7 +269,8 @@ public final class MosaicView extends FrameLayout {
         // Below about 0.3 km/h the car says nothing: the cameras watch the ground instead.
         boolean still = kmh == 0, player = state.screen == MosaicState.Screen.REPLAY;
         renderer.setStill(still && !player, gear.gear != 1 && !player);
-        double exact = !Float.isFinite(kmh) ? Double.NaN : still ? renderer.crawlKmh() : reversing ? -kmh : kmh;
+        double finer = pace(kmh, reversing, player);
+        double exact = !Float.isFinite(kmh) ? Double.NaN : still && !fine.active() ? renderer.crawlKmh() : reversing ? -finer : finer;
         if (replay != null && !player) closeReplay();
         park(exact, frame, now);
         controller.dirty(renderer.dirtyCamera());
@@ -275,7 +282,7 @@ public final class MosaicView extends FrameLayout {
         com.drivehub.kamera.tow.TrailerEstimate.Frame trailer = com.drivehub.kamera.tow.TrailerRuntime.snapshot();
         renderer.setTrailer(trailer);
         state.trailerAsks = tune.get(Opt.TOW) == 2 && trailer.active && !trailer.valid && trailer.resetAvailable;
-        renderer.setSpeedKmh(player || !Float.isFinite(kmh) ? 0 : reversing ? -kmh : kmh);
+        renderer.setSpeedKmh(player || !Float.isFinite(kmh) ? 0 : reversing ? -(float) finer : (float) finer);
         if (player) { renderer.setGuides(false, UiPrefs.getParkingGuideWidthMm(prefs)); pdc.set(PdcSnapshot.EMPTY); }
         renderer.setDim(tuning && state.tunePage == Opt.Page.PICTURE && state.tryNight);
         if (tuning) tryOut(now);
@@ -294,9 +301,26 @@ public final class MosaicView extends FrameLayout {
         boolean again = controller.idle((float) seconds);
         again |= controller.nearest(sensors.spatialLevels(), sensors.frontSpatialLevels(), kmh, (float) seconds);
         if (again) plan();
+        state.cross = state.reversing && !player ? PdcReader.crossing() : 0;
         renderer.setNear(state.rearCm, state.frontCm, state.kerbRight);
         renderer.setZoom(state.zoomCm, state.zoomFront, state.zoomSide);
     }
+
+    /** Speed with decimals: from the car if it has one, else from the ground beside the doors, else what the whole number usually hides. */
+    private double pace(float kmh, boolean reversing, boolean player) {
+        boolean walking = Float.isFinite(kmh) && kmh >= 1 && kmh <= 7 && !player;
+        renderer.measureRoll(reversing ? -kmh : kmh, walking && !fine.active() && (state.park != null || !step.known()));
+        if (!Float.isFinite(kmh) || player) return kmh;
+        double own = fine.kmh(kmh), seen = renderer.rollKmh();
+        if (walking) {
+            if (fine.active()) step.feed(kmh, own); else if (Double.isFinite(seen)) step.feed(kmh, seen);
+            if (step.news()) { prefs.edit().putString(KEY_STEP, step.format()).apply(); com.drivehub.kamera.dev.DevRuntimeLog.add("Vitesse", "arrondi du compteur " + step.format() + (fine.active() ? " (voiture)" : " (caméras)")); }
+        }
+        if (fine.active()) return own;
+        return walking && Double.isFinite(seen) ? Math.max(kmh - 0.6, Math.min(kmh + 1.1, Math.abs(seen))) : step.best(kmh);
+    }
+    private static final String KEY_STEP = "speedStep";
+    private final com.drivehub.kamera.helper.vehiclesensors.SpeedStep step;
 
     /** Speed and wheels as they were when this was filmed. */
     private void replayed() {
@@ -773,6 +797,21 @@ public final class MosaicView extends FrameLayout {
         }
     }
 
+    /** Shows the code for the phone; the page behind it is prepared aside. */
+    private void share() {
+        if (state.share != null) { state.share = null; return; }
+        state.toast = state.french ? "Un instant…" : "One moment…";
+        boolean fr = state.french;
+        Context app = getContext().getApplicationContext();
+        new Thread(() -> {
+            MosaicState.Share s;
+            try { s = com.drivehub.kamera.share.PhoneShare.open(app, fr); }
+            catch (RuntimeException odd) { s = new MosaicState.Share(); s.problem = fr ? "Le partage n’a pas pu démarrer" : "Sharing could not start"; Log.w("MosaicView", "No sharing", odd); }
+            MosaicState.Share found = s;
+            main.post(() -> { state.toast = ""; if (state.screen == MosaicState.Screen.VIDEOS) state.share = found; overlay.invalidate(); });
+        }, "PhoneShare").start();
+    }
+
     private void act(MosaicChrome.Hit hit) {
         boolean hidden = hit.action == MosaicChrome.Action.WAKE;
         controller.touched();
@@ -807,6 +846,7 @@ public final class MosaicView extends FrameLayout {
             case SHOT: shoot(); break;
             case FILM: film(); break;
             case GLASS: controller.glass(); renderer.setGlass(state.glass); break;
+            case SHARE: share(); break;
             case PHONE: state.phone = PhoneAlert.toggle(getContext()); state.toast = state.phone.isEmpty() ? state.french ? "Alertes téléphone coupées" : "Phone alerts off" : ""; break;
             case PARK_AGAIN: controller.wayAgain(); break;
             case PARK: controller.togglePark(); break;

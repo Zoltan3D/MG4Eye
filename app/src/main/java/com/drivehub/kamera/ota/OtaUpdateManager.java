@@ -117,8 +117,18 @@ final class OtaUpdateManager {
     static void checkForUpdates(Context context, boolean allowBetaUpdates, CheckCallback callback) {
         final Context appContext = context.getApplicationContext();
         EXECUTOR.execute(() -> {
-            UpdateInfo info = OtaReleaseFetcher.fetchLatestRelease(appContext, allowBetaUpdates);
+            // Someone put it on the stick on purpose, and it needs no network.
+            UpdateInfo stick = UsbUpdate.find(appContext);
+            UpdateInfo info = stick != null ? stick : OtaReleaseFetcher.fetchLatestRelease(appContext, allowBetaUpdates);
             MAIN_HANDLER.post(() -> callback.onResult(info));
+        });
+    }
+    /** Only the stick, no network. The result is null when nothing newer is there. */
+    static void checkStick(Context context, CheckCallback callback) {
+        final Context appContext = context.getApplicationContext();
+        EXECUTOR.execute(() -> {
+            UpdateInfo stick = UsbUpdate.find(appContext);
+            MAIN_HANDLER.post(() -> callback.onResult(stick));
         });
     }
 

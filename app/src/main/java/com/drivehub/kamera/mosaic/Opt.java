@@ -51,6 +51,7 @@ public enum Opt {
     DASH_LENGTH(Page.DASHCAM, Kind.CHOICE, "Durée d’une séquence", "Length of a clip", 1, 0, 4, 1, "", "30 s|1 min|2 min|3 min|5 min", "30 s|1 min|2 min|3 min|5 min", TileKind.FRONT),
     DASH_COUNT(Page.DASHCAM, Kind.SLIDER, "Séquences gardées", "Clips kept", 100, 10, 500, 10, "", "", "", TileKind.FRONT),
     DASH_FULL(Page.DASHCAM, Kind.CHOICE, "Quand c’est plein", "When full", 0, 0, 1, 1, "", "Effacer l’ancienne|Arrêter", "Drop the oldest|Stop", TileKind.FRONT),
+    DASH_BRAKE(Page.DASHCAM, Kind.SWITCH, "Protéger la vidéo d’un freinage d’urgence", "Protect the video of an emergency stop", 1, 0, 1, 1, "", "", "", TileKind.FRONT),
 
     CLOSE(Page.OPENING, Kind.SWITCH, "Fermer en repartant", "Close when driving off", 1, 0, 1, 1, "", "", "", null),
     CLOSE_KMH(Page.OPENING, Kind.SLIDER, "Fermer au-dessus de", "Close above", 15, 5, 60, 5, "km/h", "", "", null),

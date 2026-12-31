@@ -78,6 +78,7 @@ public final class OtaController {
     private void download() {
         if (info.expectedSha256 == null || info.expectedSha256.trim().isEmpty()) { fail(activity.getString(R.string.ota_error_no_hash)); return; }
         byHand = false; percent = 0;
+        if (UsbUpdate.from(info)) { downloadId = 0; verify(); return; }
         try {
             downloadId = OtaUpdateManager.enqueueDownload(activity, info);
             OtaWatch.remember(activity, downloadId);
@@ -106,10 +107,10 @@ public final class OtaController {
     private void verify() {
         go(Step.VERIFYING);
         Uri apk;
-        try { apk = downloaded(); } catch (RuntimeException e) { fail(e.getClass().getSimpleName()); return; }
+        try { apk = UsbUpdate.from(info) ? UsbUpdate.file(info) : downloaded(); } catch (RuntimeException e) { fail(e.getClass().getSimpleName()); return; }
         OtaUpdateManager.verifyDownloadedApk(activity, downloadId, apk, info, (genuine, sha, message) -> {
             if (!genuine) { fail(message); return; }
-            byHand = true;
+            byHand = !UsbUpdate.from(info);
             install(apk);
         });
     }
@@ -176,7 +177,7 @@ public final class OtaController {
         switch (step) {
             case CHECKING: return activity.getString(R.string.ota_status_checking);
             case CURRENT: return activity.getString(R.string.update_current);
-            case AVAILABLE: return activity.getString(R.string.update_available);
+            case AVAILABLE: return activity.getString(UsbUpdate.from(info) ? R.string.update_on_stick : R.string.update_available);
             case OFFLINE: return activity.getString(R.string.update_offline);
             case DOWNLOADING: return activity.getString(R.string.update_downloading, percent);
             case VERIFYING: return activity.getString(R.string.ota_progress_verifying);

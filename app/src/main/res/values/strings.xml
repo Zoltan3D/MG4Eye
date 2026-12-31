@@ -409,7 +409,8 @@
     <string name="update_manual">Install by hand (opens Downloads)</string>
     <string name="update_current">You have the latest version.</string>
     <string name="update_available">A new version is ready. One tap is enough: MG4Eye closes and opens again by itself.</string>
-    <string name="update_offline">No answer. Is the car online?</string>
+    <string name="update_on_stick">A new version is on the USB stick. One tap is enough: MG4Eye closes and opens again by itself.</string>
+    <string name="update_offline">No answer. Is the car online? A MG4Eye package copied onto the USB stick is offered here as well.</string>
     <string name="update_downloading">Downloading… %1$d %%</string>
     <string name="update_waiting">Ready. It installs as soon as the car stands still.</string>
     <string name="update_installing">Installing… MG4Eye closes and opens again by itself.</string>

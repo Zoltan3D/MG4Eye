@@ -66,6 +66,12 @@ public final class CalibrationStore {
 
     synchronized boolean isFallback(BirdseyeCalibration calibration) {return calibration!=null&&fallback!=null&&calibration.sha256.startsWith(fallback.sha256);}
 
+    /** The car's own camera calibration as text, so that a problem can be looked into with the right geometry. */
+    public static String text(Context context) {
+        try {return java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(new File(directory(context),FILE).toPath()));}
+        catch(IOException|RuntimeException none) {return "-";}
+    }
+
     /** As the car has it, without any alignment by hand. */
     public BirdseyeCalibration loadUntouched() throws IOException {return load(java.nio.file.Paths.get(BirdseyeCalibration.VEHICLE_PATH));}
     public BirdseyeCalibration loadVehicle() throws IOException {

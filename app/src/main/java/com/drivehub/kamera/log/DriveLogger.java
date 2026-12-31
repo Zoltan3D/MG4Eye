@@ -24,7 +24,12 @@ public final class DriveLogger {
     private static final DriveLog LOG = new DriveLog();
     private static long placeMs;
     private static double latitude = Double.NaN, longitude = Double.NaN;
+    private static final HardStop HARD = new HardStop();
     private DriveLogger() {}
+
+    private static boolean wanted(Context context) {
+        return !"0".equals(com.drivehub.kamera.settings.UiPrefs.getPrefs(context).getString(com.drivehub.kamera.mosaic.Tune.key(com.drivehub.kamera.mosaic.Opt.DASH_BRAKE), "1"));
+    }
 
     /** A few times a second from the recorder. */
     public static void sample(Context context) {
@@ -35,8 +40,13 @@ public final class DriveLogger {
         com.drivehub.kamera.signal.TurnSignal signal = com.drivehub.kamera.signal.TurnSignal.fromValue(lamp);
         boolean both = signal == com.drivehub.kamera.signal.TurnSignal.HAZARD;
         com.drivehub.kamera.steering.SteeringSnapshot wheel = SteeringReader.latest();
+        float kmh = VehicleSpeedReader.readSpeedKmhOrNaN();
+        if (HARD.feed(android.os.SystemClock.elapsedRealtime(), kmh) && wanted(context)) {
+            com.drivehub.kamera.dev.DevRuntimeLog.add("Dashcam", "freinage d'urgence : séquence protégée");
+            com.drivehub.kamera.dashcam.RecordingService.triggerEventSave(context);
+        }
         synchronized (LOG) {
-            LOG.add(new DriveLog.Sample(now, VehicleSpeedReader.readSpeedKmhOrNaN(), wheel.available ? wheel.rawDegrees : Float.NaN, gear.gear,
+            LOG.add(new DriveLog.Sample(now, kmh, wheel.available ? wheel.rawDegrees : Float.NaN, gear.gear,
                     both || signal == com.drivehub.kamera.signal.TurnSignal.LEFT, both || signal == com.drivehub.kamera.signal.TurnSignal.RIGHT, latitude, longitude));
         }
     }

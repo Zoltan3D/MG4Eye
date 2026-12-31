@@ -407,7 +407,8 @@
     <string name="update_manual">Von Hand installieren (öffnet Downloads)</string>
     <string name="update_current">Du hast die neueste Version.</string>
     <string name="update_available">Eine neue Version ist bereit. Einmal tippen genügt: MG4Eye schließt und öffnet sich von selbst.</string>
-    <string name="update_offline">Keine Antwort. Ist das Auto online?</string>
+    <string name="update_on_stick">Eine neue Version liegt auf dem USB-Stick. Einmal tippen genügt: MG4Eye schließt und öffnet sich von selbst.</string>
+    <string name="update_offline">Keine Antwort. Ist das Auto online? Ein auf den USB-Stick kopiertes MG4Eye-Paket wird hier ebenfalls angeboten.</string>
     <string name="update_downloading">Download… %1$d %%</string>
     <string name="update_waiting">Bereit. Die Installation beginnt, sobald das Auto steht.</string>
     <string name="update_installing">Installation… MG4Eye schließt und öffnet sich von selbst.</string>

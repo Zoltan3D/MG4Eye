@@ -26,7 +26,12 @@ public final class OtaWatch {
         SharedPreferences prefs = UiPrefs.getPrefs(app);
         tidy(app, prefs);
         long now = System.currentTimeMillis();
-        if (!due(now, prefs.getLong(KEY_CHECKED, 0))) { if (!available.isEmpty()) found.version(available); return; }
+        if (!due(now, prefs.getLong(KEY_CHECKED, 0))) {
+            if (!available.isEmpty()) { found.version(available); return; }
+            // The stick may have been changed since, and looking there costs no network.
+            OtaUpdateManager.checkStick(app, info -> { if (info != null) { available = info.latestVersion; found.version(available); } });
+            return;
+        }
         OtaUpdateManager.checkForUpdates(app, false, info -> {
             found(app, info);
             if (!available.isEmpty()) found.version(available);
@@ -36,6 +41,7 @@ public final class OtaWatch {
         // Without network the next opening tries again.
         if (info == null || !info.success) return;
         available = info.updateAvailable ? info.latestVersion : "";
+        if (UsbUpdate.from(info)) return; // The network was not asked.
         UiPrefs.getPrefs(context).edit().putLong(KEY_CHECKED, System.currentTimeMillis()).apply();
     }
 

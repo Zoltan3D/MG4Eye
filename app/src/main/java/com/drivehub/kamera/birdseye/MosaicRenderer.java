@@ -144,7 +144,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     private long topMs;
     private double night;
     private volatile int glass;
-    private volatile boolean still, watchGround;
+    private volatile boolean still, watchGround, measureRoll;
+    private volatile double rollKmh = Double.NaN, reportedKmh;
     private volatile double crawlKmh;
     private double nowKmh, nowSeconds;
     private final com.drivehub.kamera.guard.LensCheck lensCheck = new com.drivehub.kamera.guard.LensCheck();
@@ -222,13 +223,17 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
     /** Look for painted lines in the next pictures; the answer is fetched with {@link #takeLines()}. */
     public void findLines(LineFinder.Request request) { lineRequest = request; }
     public LineFinder.Result takeLines() { LineFinder.Result r = lineResult; lineResult = null; return r; }
-    public boolean wantsPixels(int camera) { return lightDue(camera) || lineRequest != null || lineFinder != null && lineFinder.wants(camera) || watchGround && camera < 2 || kerbDue(camera) || (lensDue >> camera & 1) != 0; }
+    public boolean wantsPixels(int camera) { return lightDue(camera) || lineRequest != null || lineFinder != null && lineFinder.wants(camera) || (watchGround || measureRoll) && camera < 2 || kerbDue(camera) || (lensDue >> camera & 1) != 0; }
     /** 0 solid, 1 see-through, 2 nearly gone. Pinching close in the 3D view does the same for a moment. */
     public void setGlass(int level) { glass = level; }
     /** The car reports no speed below about 0.3 km/h: the cameras then measure the movement themselves. */
     public void setStill(boolean reportedStill, boolean inGear) { still = reportedStill; watchGround = reportedStill && inGear; if (!watchGround) crawlKmh = 0; }
     /** Speed seen by the cameras while the car reports none; negative backwards. */
     public double crawlKmh() { return crawlKmh; }
+    /** @param signedKmh what the car says, negative in reverse @param wanted compare it with the ground */
+    public void measureRoll(double signedKmh, boolean wanted) { reportedKmh = signedKmh; measureRoll = wanted; if (!wanted) rollKmh = Double.NaN; }
+    /** The same measured on the ground at walking pace, or NaN. */
+    public double rollKmh() { return rollKmh; }
     /** Shorter only for trying it out: normally a dirty lens is judged over a minute of driving. */
     void setLensPace(int ms) { lensPaceMs = ms; }
     /** Camera with something on its lens, or -1. */
@@ -369,7 +374,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
             calm(i);
             if (lightDue(i)) { balance.measure(i, upload); lightMs[i] = nowMs; }
             if (lineFinder != null) lineFinder.sample(i, upload);
-            if (watchGround && i < 2) crawl(around, i);
+            if ((watchGround || measureRoll) && i < 2) crawl(around, i, captured / 1000);
             if (kerbDue(i)) kerb(around, i);
             if ((lensDue >> i & 1) != 0) { lensDue &= ~(1 << i); lensCheck.sample(i, upload); if (lensDue == 0) dirtyCamera = lensCheck.dirty(); }
             capturedUs[i] = captured; uploaded[i]++;
@@ -465,10 +470,12 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         kerbMs = SystemClock.elapsedRealtime();
     }
 
-    private void crawl(Surroundings around, int camera) {
+    private void crawl(Surroundings around, int camera, long taken) {
+        long now = SystemClock.elapsedRealtime();
         tracker.prepare(around.cameras, around.scene.car);
-        tracker.sample(camera, upload, SystemClock.elapsedRealtime());
-        crawlKmh = tracker.kmh(SystemClock.elapsedRealtime());
+        tracker.expect(watchGround ? 0 : reportedKmh, steering.angles().curvaturePerMm);
+        tracker.sample(camera, upload, taken, now);
+        if (watchGround) crawlKmh = tracker.kmh(now); else rollKmh = tracker.rolling(now);
     }
 
     private void remember(Surroundings around, double kmh, double seconds, int recent) {

@@ -330,7 +330,8 @@
     <string name="update_manual">Installer à la main (ouvre Téléchargements)</string>
     <string name="update_current">Vous avez la dernière version.</string>
     <string name="update_available">Une nouvelle version est prête. Un seul appui suffit : MG4Eye se ferme puis se rouvre toute seule.</string>
-    <string name="update_offline">Pas de réponse. La voiture est-elle connectée à Internet ?</string>
+    <string name="update_on_stick">Une nouvelle version est sur la clé USB. Un seul appui suffit : MG4Eye se ferme puis se rouvre toute seule.</string>
+    <string name="update_offline">Pas de réponse. La voiture est-elle connectée à Internet ? Un fichier MG4Eye copié sur la clé USB est aussi proposé ici.</string>
     <string name="update_downloading">Téléchargement… %1$d %%</string>
     <string name="update_waiting">Prête. Elle s’installera dès que la voiture sera arrêtée.</string>
     <string name="update_installing">Installation… MG4Eye se ferme puis se rouvre toute seule.</string>

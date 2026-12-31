@@ -203,6 +203,19 @@ public final class DashcamStorageManager {
         return fallback.isDirectory() && fallback.canRead() ? fallback : preferred;
     }
 
+    /** Top folders of every stick that can be read, without writing anything. */
+    public static List<File> stickFolders(Context context) {
+        List<UsbCandidate> all = findReadableUsbCandidates(context);
+        if (all.isEmpty()) all = findLegacyStorageCandidates(context);
+        List<File> out = new ArrayList<>();
+        for (UsbCandidate c : all) {
+            File raw = new File(MEDIA_RW_ROOT, c.volumeId);
+            File root = c.rootDir.canRead() || c.volumeId.isEmpty() || !raw.canRead() ? c.rootDir : raw;
+            if (root.canRead() && !out.contains(root)) out.add(root);
+        }
+        return out;
+    }
+
     private static List<UsbCandidate> findReadableUsbCandidates(Context context) {
         List<UsbCandidate> result = new ArrayList<>();
         StorageManager manager = context.getSystemService(StorageManager.class);

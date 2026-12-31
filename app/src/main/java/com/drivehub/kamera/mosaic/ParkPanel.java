@@ -103,6 +103,11 @@ public final class ParkPanel {
         if (!m.charging || m.way != null || m.park.phase() != Phase.PLACE && !m.park.guiding() || !in(new float[]{c[0], c[1], c[2], c[3]}, x, y)) return null;
         return new int[]{(int) Math.round((AXLE_BEHIND_MIDDLE - SHIFT_MM / 1000 - (y - c[1] - c[3] / 2f) / scale(c)) * 1000), (int) Math.round((x - c[0] - c[2] / 2f) / scale(c) * 1000)};
     }
+    /** A tap on the ground while a space is being chosen, in the same measures; null anywhere else. */
+    int[] ground(MosaicState m, int[] c, float x, float y) {
+        if (m.way != null || m.charging || m.park.phase() != Phase.PLACE || m.park.spot().leaving || !in(new float[]{c[0], c[1], c[2], c[3]}, x, y)) return null;
+        return new int[]{(int) Math.round((AXLE_BEHIND_MIDDLE - SHIFT_MM / 1000 - (y - c[1] - c[3] / 2f) / scale(c)) * 1000), (int) Math.round((x - c[0] - c[2] / 2f) / scale(c) * 1000)};
+    }
     /** The post, the flap of the parked car and the cable between them. */
     private static void charger(Painter p, ParkAssist a, int[] c, float s) {
         double[] line = a.chargeLine();
@@ -127,7 +132,7 @@ public final class ParkPanel {
         p.fillRound(r[0], r[1], r[2], r[3], 20 * s, 0xFF12161C);
         float x = r[0] + 28 * s, y = r[1];
         if (placing) {
-            p.text(a.spot().leaving ? fr ? "Vérifie les deux bouts du cadre" : "Check both ends of the frame" : a.following() ? fr ? "Avance, le cadre te suit" : "Drive on, the frame comes along" : a.caught() ? fr ? "Place vue : arrête-toi" : "Space seen: stop here" : a.searching() ? fr ? "Je cherche comment entrer…" : "Looking for a way in…" : good ? a.ahead() ? fr ? "Ça passe, avance d’abord" : "It fits, forward first" : fr ? "Passe en marche arrière" : "Select reverse" : a.problem() == ParkAssist.Problem.NO_ROOM ? fr ? "Trop étroit d’ici" : "Too narrow from here" : fr ? "Glisse le cadre sur la place" : "Drag the frame onto the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
+            p.text(a.spot().leaving ? fr ? "Vérifie les deux bouts du cadre" : "Check both ends of the frame" : a.following() ? fr ? "Avance, le cadre te suit" : "Drive on, the frame comes along" : a.caught() ? fr ? "Place vue : arrête-toi" : "Space seen: stop here" : a.searching() ? fr ? "Je cherche comment entrer…" : "Looking for a way in…" : good ? a.ahead() ? fr ? "Ça passe, avance d’abord" : "It fits, forward first" : fr ? "Passe en marche arrière" : "Select reverse" : a.problem() == ParkAssist.Problem.NO_ROOM ? fr ? "Trop étroit d’ici" : "Too narrow from here" : fr ? "Touche ta place, ou glisse le cadre" : "Tap or drag the frame to the space", x, y + 46 * s, 34 * s, true, Painter.LEFT, MosaicChrome.TEXT);
             p.circle(x + 9 * s, y + 104 * s, 9 * s, color);
             String cable = (fr ? "Câble : " : "Cable: ") + metres(a.cable(), fr) + (fr ? " · touche la borne pour la placer" : " · tap the charger to place it");
             p.text(m.charging && good ? cable : (a.following() ? fr ? "Arrête-toi quand il est sur la place" : "Stop when it lies on the space" : verdict(a, fr) + (a.searching() ? "" : good && a.setting() ? (fr ? " · il faut " + metres(a.roomNeeded(), true) + " libres à " + (a.spot().right ? "gauche" : "droite") : " · needs " + metres(a.roomNeeded(), false) + " free on the " + (a.spot().right ? "left" : "right")) : m.onLines ? fr ? " · calé sur les lignes" : " · on the lines" : good && !a.spot().leaving ? fr ? " · glisse-le si besoin" : " · drag it if needed" : "")), x + 32 * s, y + 104 * s, 26 * s, false, Painter.LEFT, MosaicChrome.TEXT);

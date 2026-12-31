@@ -49,6 +49,10 @@ public final class PdcReader {
         String diagnostic();
     }
 
+    private static final CrossTraffic CROSSING = new CrossTraffic(com.drivehub.kamera.helper.vehiclesensors.SystemPropertiesHelper::getString, text -> DevRuntimeLog.add("Passage arrière", text));
+    /** Something crosses behind the reversing car: 1 from the left, 2 from the right, 3 both. */
+    public static int crossing() { return CROSSING.sides(); }
+
     private static volatile PdcSnapshot latest = PdcSnapshot.EMPTY;
     private static volatile String sourceState = "paused";
 
@@ -137,6 +141,7 @@ public final class PdcReader {
             } else
                 source.close();
             long now = SystemClock.elapsedRealtime();
+            CROSSING.look(now, inReverse);
             if (value == null || !value.fresh(now))
                 value = PdcSnapshot.EMPTY;
             if (front != null) {

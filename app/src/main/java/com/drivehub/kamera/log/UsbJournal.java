@@ -136,19 +136,24 @@ public final class UsbJournal {
                     File folder = folder(context);
                     if (folder == null) return null;
                     File to = new File(folder, "complet_" + new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.ROOT).format(new Date()) + END);
-                    write(to, head() + extra + "\n\n--- Android ---\n" + android());
+                    write(to, head() + extra + "\n\n--- Voiture ---\n" + com.drivehub.kamera.parking.ParkingSignalProbe.now(context)
+                            + "\nCalibration des caméras : " + com.drivehub.kamera.birdseye.CalibrationStore.text(context) + "\n\n--- Android ---\n" + android());
                     return to.getAbsolutePath();
                 } finally { StorageIoGate.end(); }
             }).get(30, TimeUnit.SECONDS);
         } catch (Exception failed) { Log.w(TAG, "No full journal", failed); return null; }
     }
+    private static final java.util.regex.Pattern PLACE = java.util.regex.Pattern.compile("(?i)gps|gnss|latitude|longitude|\\b(lat|lon|lng)\\b|\\blocation\\[|nmea|\\$g[npl][a-z]{3},|geo:");
+    /** Android notes where the car is; that is nobody's business. */
+    static boolean place(String line) { return PLACE.matcher(line).find(); }
+
     private static String android() {
         StringBuilder s = new StringBuilder();
         Process p = null;
         try {
             p = new ProcessBuilder("logcat", "-d", "-v", "time", "-t", "4000").redirectErrorStream(true).start();
             try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
-                for (String line; (line = in.readLine()) != null && s.length() < 2_000_000; ) s.append(line).append('\n');
+                for (String line; (line = in.readLine()) != null && s.length() < 2_000_000; ) if (!place(line)) s.append(line).append('\n');
             }
         } catch (IOException | RuntimeException refused) { s.append("pas accessible : ").append(refused.getMessage()); }
         finally { if (p != null) p.destroy(); }

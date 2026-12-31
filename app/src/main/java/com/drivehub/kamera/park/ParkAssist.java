@@ -27,7 +27,9 @@ public final class ParkAssist {
     private static final double SHORTEST = 5.25;
     private static final double OUT_GAP = 0.20;
     private static final int MAX_MOVES = 7;
-    private static final double GIVE_UP_KMH = 12, SENSOR_STOP_CM = 30;
+    private static final double GIVE_UP_KMH = 12, SENSOR_STOP_CM = 30, CLOSEST_CM = 18;
+    /** The driver has stopped and seen how near it is: from here on only what is really close counts. */
+    private boolean looked;
 
     private final double lock;
     private Phase phase = Phase.PLACE;
@@ -85,7 +87,7 @@ public final class ParkAssist {
     }
 
     // ---- driver ----
-    public void begin(boolean parallel, boolean right) { x = y = heading = 0; phase = Phase.PLACE; spot = home = ParkSpot.suggest(parallel, right); following = true; caught = false; edge = wall = Double.NaN; check(); }
+    public void begin(boolean parallel, boolean right) { x = y = heading = 0; phase = Phase.PLACE; spot = home = ParkSpot.suggest(parallel, right); following = true; caught = false; edge = wall = Double.NaN; refused.clear(); check(); }
 
     // ---- looking for a space ----
     /** Driving on this far from a chosen space means: not this one. */
@@ -98,6 +100,8 @@ public final class ParkAssist {
     private boolean following;
     /** On lines seen while rolling. */
     private boolean caught;
+    /** How far the chosen space already lay behind its usual place when the car stopped. */
+    private double pastAtStop;
     /** Where the car is since this help exists; only differences count. */
     private double roadX, roadY, roadHeading;
     public boolean following() { return phase == Phase.PLACE && !spot.leaving && following; }
@@ -112,13 +116,55 @@ public final class ParkAssist {
         double cc = Math.cos(turn), ss = Math.sin(turn), a = seen.forward - df, b = seen.side - ds;
         return seen.at(a * cc + b * ss, -a * ss + b * cc, seen.angle - turn);
     }
-    /** Lines of a space beside the rolling car: the frame stays on them until the car has gone past. */
-    public void catchOn(ParkSpot seen) {
-        if (!following() && !caught) return;
-        if (phase != Phase.PLACE || Math.abs(seen.forward - home.forward) > LET_GO) return;
-        x = y = heading = 0; spot = seen; caught = true; following = false;
+    /** One space seen beside the rolling car. */
+    public void catchOn(ParkSpot seen) { offer(new ParkSpot[]{seen}, new boolean[1]); }
+    /** A space further away than this from where the frame travels is not meant. */
+    private static final double MEANT = 4;
+    /** Spaces the driver stopped at and then drove past: road position of their middle. */
+    private final java.util.List<double[]> refused = new java.util.ArrayList<>();
+    private double[] onRoad(ParkSpot s) { double c = Math.cos(roadHeading), n = Math.sin(roadHeading); return new double[]{roadX + s.forward * c - s.side * n, roadY + s.forward * n + s.side * c}; }
+    private boolean refused(ParkSpot s) {
+        double[] at = onRoad(s);
+        for (double[] r : refused) if (Math.hypot(at[0] - r[0], at[1] - r[1]) < 1.3) return true;
+        return false;
+    }
+    /** How far a space is from the one the driver most likely means. */
+    private double unlikely(ParkSpot s, double aim, double taken) {
+        return Math.abs(s.forward - aim) + taken + (refused(s) ? 1.5 : 0) - (caught && Math.abs(s.forward - spot().forward) < 1 ? 0.4 : 0);
+    }
+    /** After a stop: the space of this row that the driver most likely means, null for an empty row. */
+    public ParkSpot pick(ParkSpot[] row, boolean[] taken) {
+        ParkSpot best = null;
+        double aim = spot().forward, low = 0;
+        for (int i = 0; i < row.length; i++) {
+            // The driver stands beside it: whatever the picture says counts for less.
+            double u = unlikely(row[i], aim, i < taken.length && taken[i] ? 1.2 : 0);
+            if (best == null || u < low) { best = row[i]; low = u; }
+        }
+        return best;
+    }
+    /**
+     * All spaces seen beside the rolling car: the frame lies down on the one closest to where it travels, and goes on to
+     * the next one as soon as that is closer.
+     */
+    public void offer(ParkSpot[] row, boolean[] taken) {
+        if (phase != Phase.PLACE || !following() && !caught) return;
+        ParkSpot best = null;
+        double low = MEANT;
+        for (int i = 0; i < row.length; i++) {
+            ParkSpot s = row[i];
+            if (!s.parallel && Math.abs(s.forward - home.forward) > LET_GO) continue;
+            // The driver looked at it and drove on. Rolling back to it brings it back.
+            if (home.forward - s.forward > 0.8 && kmh > 0 && refused(s)) continue;
+            // A car seems to stand there. Only stopping beside it says otherwise.
+            if (i < taken.length && taken[i]) continue;
+            double u = unlikely(s, home.forward, 0);
+            if (u < low) { best = s; low = u; }
+        }
+        if (best == null) return;
+        x = y = heading = 0; spot = best; caught = true; following = false;
         // The row is as far away as it was here.
-        home = home.movedTo(home.forward, seen.side);
+        home = home.movedTo(home.forward, best.side + (home.forward - best.forward) * Math.tan(best.parallel ? best.angle : 0));
         check();
     }
     /** The usual place beside the car, where the next space is looked for. */
@@ -127,14 +173,17 @@ public final class ParkAssist {
     public void side(boolean right) {
         if (phase != Phase.PLACE || spot.leaving || spot.right == right) return;
         home = home.right == right ? home : home.otherSide();
-        x = y = heading = 0; spot = home; following = true; caught = false;
+        x = y = heading = 0; spot = home; following = true; caught = false; refused.clear();
         check();
     }
     private void look() {
-        if (idle >= CHOSEN_S) { if (following) { following = false; caught = false; } else caught = false; return; }
+        double past = home.forward - spot().forward;
+        if (idle >= CHOSEN_S) { following = false; caught = false; pastAtStop = past; return; }
         if (following) { x = y = heading = 0; return; }
-        // Passed the caught space, or driven on from the one chosen at the last stop.
-        if (kmh > STOPPED_KMH && home.forward - spot().forward > LET_GO) { spot = home; x = y = heading = 0; following = true; caught = false; }
+        // Passed the caught space, or driven on from the one chosen at the last stop: that one was not wanted.
+        if (kmh <= STOPPED_KMH || past <= (caught && spot.parallel ? spot.length / 2 + 0.4 : Math.max(LET_GO, pastAtStop + 0.9))) return;
+        if (!caught) { refused.add(onRoad(spot())); if (refused.size() > 6) refused.remove(0); }
+        spot = home; x = y = heading = 0; following = true; caught = false;
     }
     /** New position of the space, given in the car's present frame. */
     public void place(ParkSpot wanted) {
@@ -146,22 +195,23 @@ public final class ParkAssist {
         spot = wanted;
         if (line != null) edge = Math.max(1, edgeAt((line[0] + line[2]) / 2, (line[1] + line[3]) / 2));
         // Put there by hand or on lines at a stop: that is where it lies, and where the next one is looked for.
-        following = false; caught = false;
+        following = false; caught = false; wall = Double.NaN;
         home = wanted.leaving ? wanted : ParkSpot.suggest(wanted.parallel, wanted.right).edges(wanted.length);
+        pastAtStop = home.forward - wanted.forward;
         check();
     }
     public boolean confirm() {
         if (phase == Phase.PLACE && problem != Problem.NONE && !spot.leaving && problem != Problem.NO_ROOM) { if (!search.busy() && !tried) seek(); while (search.busy()) think(100000); }
-        shuffles = 0; following = caught = false;
+        shuffles = 0; following = caught = false; refused.clear();
         if (phase != Phase.PLACE || problem != Problem.NONE) return false;
         phase = !spot.leaving ? setting ? Phase.SET_STEER : Phase.ALIGN : forwardFirst ? Phase.OUT_STEER_FORWARD : Phase.OUT_STEER_BACK;
-        lastMove = false; piece = 0; gone = 0; wall = Double.NaN;
+        lastMove = looked = false; piece = 0; gone = 0; wall = Double.NaN;
         step();
         return true;
     }
     public void cancel() {
         boolean out = spot.leaving;
-        x = y = heading = 0; phase = Phase.PLACE;
+        x = y = heading = 0; phase = Phase.PLACE; wall = Double.NaN;
         if (!out) { spot = home; following = true; caught = false; }
         check();
     }
@@ -173,9 +223,12 @@ public final class ParkAssist {
         this.frontCm = frontCm;
         if (search.busy()) think(SLICE);
         if (!Double.isFinite(signedKmh) || !Double.isFinite(curvature)) {
-            if (guiding()) phase = Phase.LOST;
-            return;
-        }
+            // The car skips a reading now and then: that must not end a manoeuvre. It rolls on as it did.
+            silent += seconds;
+            if (!guiding() || silent > SILENT_S) { if (guiding()) { search.stop(); phase = Phase.LOST; } return; }
+            signedKmh = Double.isFinite(signedKmh) ? signedKmh : kmh;
+            curvature = Double.isFinite(curvature) ? curvature : this.curvature;
+        } else silent = 0;
         kmh = signedKmh;
         idle = Math.abs(signedKmh) < STOPPED_KMH ? idle + seconds : 0;
         stood = Math.abs(signedKmh) < STOPPED_KMH ? stood + seconds : 0;
@@ -196,6 +249,13 @@ public final class ParkAssist {
         gone += run;
         if (goodEnough()) { search.stop(); distance = 0; phase = Phase.DONE; return; }
         if (phase == Phase.THINK) return;
+        if (idle > 1.2 && obstacle()) {
+            if (rearCm >= CLOSEST_CM) looked = true;
+            // Something stands there that was not in the plan. A hand's width before the end is the end; otherwise it goes on another way.
+            else if (distance < -0.25 && (phase == Phase.ARC_IN || phase == Phase.REVERSE_STRAIGHT)) { again(-1); return; }
+            else if (distance < 0 && phase == Phase.ARC_IN && spot.parallel) { go(Phase.STEER_OUT); return; }
+            else if (distance < 0 && phase == Phase.REVERSE_STRAIGHT) { go(Phase.STEER_OUT); return; }
+        }
         step();
     }
 
@@ -261,7 +321,7 @@ public final class ParkAssist {
     public boolean obstacle() {
         if (!guiding() || !moving() || shuffling()) return false;
         // In a tight space the plan itself goes closer; there the sensors end each move, see room().
-        double limit = moves > 2 || phase == Phase.ARC_OUT || phase == Phase.FINISH ? 18 : SENSOR_STOP_CM;
+        double limit = looked || moves > 2 || phase == Phase.ARC_OUT || phase == Phase.FINISH ? CLOSEST_CM : SENSOR_STOP_CM;
         return distance < 0 && rearCm > 0 && rearCm < limit || frontCm > 0 && frontCm < 15;
     }
     private boolean shuffling() { return phase == Phase.OUT_FORWARD || phase == Phase.OUT_BACK || phase == Phase.ARC_FORWARD || phase == Phase.ARC_BACK; }
@@ -410,9 +470,12 @@ public final class ParkAssist {
         else if (!clear(q, s)) problem = Problem.TOO_CLOSE;
     }
 
-    /** Nobody parks to the centimetre: standing inside the space and about straight is parked. The straighter, the sooner. */
     /** Seconds without moving; unlike {@link #idle} it goes on from one step to the next. */
     private double stood;
+    /** Seconds without speed or steering angle, and how long that may last. */
+    private double silent;
+    private static final double SILENT_S = 0.8;
+    /** Nobody parks to the centimetre: standing inside the space and about straight is parked. The straighter, the sooner. */
     private boolean goodEnough() { return !spot.leaving && (stood > 1 && inside(Math.toRadians(4.5)) || stood > 2.5 && inside(Math.toRadians(8))); }
     private boolean inside(double crooked) {
         double[] q = pose();
@@ -852,7 +915,7 @@ public final class ParkAssist {
 
     // ---- guidance ----
     private boolean wheelAt(double wanted) { return wanted == 0 ? Math.abs(wheel()) < STRAIGHT : wheel() * Math.signum(wanted) > Math.abs(wanted) - 0.13; }
-    private void go(Phase next) { hold = 1; idle = 0; phase = next; start = 0; distance = 0; }
+    private void go(Phase next) { hold = 1; idle = 0; looked = false; phase = next; start = 0; distance = 0; }
     private void next(Phase next) { if (++shuffles > 2 * MAX_MOVES) { phase = Phase.LOST; return; } go(next); }
     private void left(double metres) { distance = metres; start = Math.max(start, Math.abs(metres)); }
 

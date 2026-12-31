@@ -30,6 +30,10 @@ public final class LineFinder {
         public final ParkSpot spot;
         /** Which lines were seen: along the space, and across its ends. */
         public final boolean sides, ends;
+        /** Every space of the row that can be seen, the one closest to the guess first; empty when only the line along the road is there. */
+        public ParkSpot[] row = {};
+        /** For each of them: something stands there, most likely a car. Only a hint: a sharp shadow looks similar. */
+        public boolean[] taken = {};
         /** Set for {@link Request#ground()} only. */
         public GroundPatch ground;
         Result(Request request, ParkSpot spot, boolean sides, boolean ends) { this.request = request; this.spot = spot; this.sides = sides; this.ends = ends; }
@@ -83,6 +87,17 @@ public final class LineFinder {
         else found = request.guess.parallel ? kerb(request) : bay(request);
         request = null;
         return found;
+    }
+
+    /** For tests: a ground painted by hand instead of four cameras. */
+    interface Ground { int luma(double forward, double side); }
+    static Result look(Ground ground, Request wanted) {
+        LineFinder f = new LineFinder(ground);
+        f.request = wanted;
+        return f.finish();
+    }
+    private LineFinder(Ground ground) {
+        for (int r = 0; r < ROWS; r++) for (int c = 0; c < COLS; c++) luma[r * COLS + c] = (short) ground.luma(AHEAD - r * CELL, c * CELL - BESIDE);
     }
 
     private int at(double forward, double side) {
@@ -159,12 +174,102 @@ public final class LineFinder {
         if (!side) { turn = 0; across = 0; }
         Axes x = new Axes(g, turn);
         double line = road * ParkSpot.WIDTH / 2 + across, inner = line - road * 1.1, outer = line - road * 0.15;
+        if (!q.follow) return row(q, x, turn, across, inner, outer, line - road * 0.6, side);
         double[] front = end(x, half, reach, inner, outer), rear = end(x, -half, reach, inner, outer);
         if (!side && front[0] < SURE && rear[0] < SURE) return new Result(q, null, false, false);
-        double head = front[0] > SURE ? front[1] : rear[0] > SURE && q.follow ? rear[1] + g.length : half, tail = rear[0] > SURE ? rear[1] : front[0] > SURE && q.follow ? front[1] - g.length : -half;
+        double head = front[0] > SURE ? front[1] : rear[0] > SURE ? rear[1] + g.length : half, tail = rear[0] > SURE ? rear[1] : front[0] > SURE ? front[1] - g.length : -half;
+        return new Result(q, between(g, x, turn, across, tail, head), side, front[0] > SURE || rear[0] > SURE);
+    }
+    private static ParkSpot between(ParkSpot g, Axes x, double turn, double across, double tail, double head) {
         double mid = (head + tail) / 2;
-        return new Result(q, new ParkSpot(true, g.right, g.forward + mid * x.c - across * x.n, g.side + mid * x.n + across * x.c, head - tail).turned(g.angle + turn),
-                side, front[0] > SURE || rear[0] > SURE);
+        return new ParkSpot(true, g.right, 0, 1, head - tail).at(g.forward + mid * x.c - across * x.n, g.side + mid * x.n + across * x.c, g.angle + turn);
+    }
+
+    /** Lengths a painted kerb space can have, and the usual one when only one of its ends is in sight. */
+    private static final double SHORT = 4.7, LONG = 8.2, USUAL = 6.0;
+    /** How far along the row to look, from the middle of the guess. */
+    private static final double ROW = 7.4;
+    /**
+     * All cross lines of the row and the spaces between them. A frame that only fits its own two ends would lie across the
+     * line between two free spaces, or stretch over both.
+     */
+    private Result row(Request q, Axes x, double turn, double across, double inner, double outer, double near, boolean side) {
+        ParkSpot g = q.guess;
+        int n = (int) (ROW / 0.04);
+        double[] v = new double[2 * n + 1];
+        for (int i = 0; i <= 2 * n; i++) {
+            double o = (i - n) * 0.04;
+            // Often only a short T is painted.
+            v[i] = Math.max(x.crosswise(o, inner, outer), 0.9 * x.crosswise(o, near, outer));
+        }
+        double[] at = new double[24], sure = new double[24];
+        int lines = 0;
+        for (int i = 0; i <= 2 * n; i++) {
+            if (v[i] <= SURE) continue;
+            // The strongest within reach of a hand; equally strong neighbours share.
+            double top = v[i], sum = 0, w = 0;
+            int to = i;
+            for (int k = i; k <= Math.min(2 * n, to + 6); k++) if (v[k] > SURE) { to = k; top = Math.max(top, v[k]); }
+            for (int k = i; k <= to; k++) if (v[k] > top - 0.08) { double p = v[k] - top + 0.09; sum += p * (k - n) * 0.04; w += p; }
+            // Wider than any line: a kerb, a shadow or a car.
+            if ((to - i) * 0.04 < 0.5 && lines < at.length) { at[lines] = sum / w; sure[lines++] = top; }
+            i = to;
+        }
+        java.util.List<double[]> found = new java.util.ArrayList<>();
+        double usual = USUAL;
+        for (int a = 0; a < lines; a++) for (int b = a + 1; b < lines; b++) {
+            double length = at[b] - at[a];
+            if (length < SHORT || length > LONG) continue;
+            boolean one = true;
+            // A crack or a manhole may lie in between, another line may not.
+            for (int k = a + 1; k < b; k++) one &= sure[k] < 0.8 * Math.min(sure[a], sure[b]);
+            if (one) { found.add(new double[]{at[a], at[b], 0}); usual = length; }
+        }
+        // Next to the first and the last line, and beside a wide unmarked stretch, one end has to do.
+        for (int a = 0; a < lines; a++) for (int way = -1; way <= 1; way += 2) {
+            double from = way > 0 ? at[a] : at[a] - usual, to = way > 0 ? at[a] + usual : at[a];
+            // One lonely mark without the line along the road has to be a clear one.
+            boolean free = side || sure[a] > 0.75;
+            for (int k = 0; k < lines; k++) free &= k == a || at[k] < from - 0.3 || at[k] > to + 0.3;
+            for (double[] f : found) free &= f[1] < from + 0.3 || f[0] > to - 0.3;
+            if (free) found.add(new double[]{from, to, 1});
+        }
+        found.sort((a, b) -> Double.compare(Math.abs(a[0] + a[1]) / 2 + 0.8 * a[2], Math.abs(b[0] + b[1]) / 2 + 0.8 * b[2]));
+        ParkSpot[] row = new ParkSpot[found.size()];
+        for (int i = 0; i < row.length; i++) row[i] = between(g, x, turn, across, found.get(i)[0], found.get(i)[1]);
+        // Without any cross line the frame can only be laid along the road.
+        Result r = new Result(q, row.length > 0 ? row[0] : side ? between(g, x, turn, across, -g.length / 2, g.length / 2) : null, side, row.length > 0);
+        r.row = row; r.taken = new boolean[row.length];
+        for (int i = 0; i < row.length; i++) r.taken[i] = taken(x, found.get(i)[0], found.get(i)[1], inner, outer);
+        return r;
+    }
+    /**
+     * Free ground is even and about as bright as the road next to it. Seen from above, a parked car is a jumble of wheels,
+     * body and reflections, or a dark block at night.
+     */
+    private boolean taken(Axes x, double tail, double head, double inner, double outer) {
+        double road = Math.signum(outer - inner), from = tail + 0.4, step = (head - tail - 0.8) / 4, most = 0;
+        int busy = 0;
+        for (int i = 0; i < 4; i++) {
+            double[] in = light(x, from + i * step, from + (i + 1) * step, outer - road * 0.15, outer - road * 1.35), out = light(x, from + i * step, from + (i + 1) * step, outer + road * 0.35, outer + road * 1.0);
+            if (in == null) continue;
+            most = Math.max(most, in[1]);
+            if (in[1] > 27 || out != null && in[0] < 0.68 * out[0]) busy++;
+        }
+        return busy >= 2 && most > 18;
+    }
+    /** Mean and spread of the brightness; null when too little of it can be seen. */
+    private double[] light(Axes x, double a0, double a1, double b0, double b1) {
+        double sum = 0, square = 0;
+        int n = 0, all = 0;
+        for (double a = a0; a < a1; a += 0.08) for (double t = 0; t <= 1; t += 0.08) {
+            double b = b0 + (b1 - b0) * t;
+            int v = at(x.f + a * x.c - b * x.n, x.s + a * x.n + b * x.c);
+            all++;
+            if (v < 0) continue;
+            sum += v; square += v * v; n++;
+        }
+        return n < all / 2 ? null : new double[]{sum / n, Math.sqrt(Math.max(0, square / n - sum / n * sum / n))};
     }
     private double[] end(Axes x, double around, double reach, double inner, double outer) {
         double best = 0, at = around;

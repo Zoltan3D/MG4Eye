@@ -205,6 +205,8 @@ public class ParkAssistTest {
             a.place(new ParkSpot(true, true, -4.2, 2.6, 7));
             assertTrue(a.confirm());
             a.update(kmh, 0, -1, -1, 0.05);
+            // The car skips a reading now and then.
+            if (kmh != kmh) { assertEquals(ParkAssist.Phase.ALIGN, a.phase()); for (int i = 0; i < 20; i++) a.update(kmh, 0, -1, -1, 0.05); }
             assertEquals(ParkAssist.Phase.LOST, a.phase());
         }
     }
@@ -223,6 +225,33 @@ public class ParkAssistTest {
         assertFalse(d.assist.obstacle());
         d.assist.update(-1, d.wheel * LOCK, 25, -1, 0.05);
         assertTrue(d.assist.obstacle());
+    }
+
+    /** A wall or a bin where nobody drew one: the help must find another way or end, never leave the driver standing with "obstacle". */
+    @Test public void somethingUnexpectedBehindIsNoDeadEnd() {
+        for (boolean parallel : new boolean[]{true, false}) for (int cm : new int[]{25, 12}) for (double after : new double[]{0.4, 1.2, 2, 2.6}) {
+            Driver d = new Driver(7);
+            d.assist.begin(parallel, true);
+            d.assist.place(parallel ? new ParkSpot(true, true, -4.2, 2.6, 7) : new ParkSpot(false, true, -3, 6.4, 5));
+            assertTrue(d.assist.confirm());
+            double driven = 0;
+            ParkAssist.Phase stuck = null;
+            double still = 0, most = 0;
+            for (int i = 0; i < 6000 && d.assist.guiding(); i++) {
+                ParkAssist a = d.assist;
+                boolean go = a.wheelReady() && a.moving() && Math.abs(a.distance()) > 0.03 && !a.obstacle();
+                if (!a.wheelReady()) d.wheel += Math.max(-0.05, Math.min(0.05, a.wantedWheel() - d.wheel));
+                double kmh = go ? 1.8 * Math.signum(a.distance()) : 0;
+                if (a.phase() == ParkAssist.Phase.ARC_IN && kmh < 0) driven += 0.025;
+                // It stands behind the car as long as the car has not moved away from it again.
+                boolean there = a.phase() == ParkAssist.Phase.ARC_IN && driven > after;
+                still = kmh == 0 && a.phase() == stuck ? still + 0.05 : 0; stuck = a.phase(); most = Math.max(most, still);
+                a.update(kmh, d.wheel * LOCK, there ? cm : -1, -1, 0.05);
+            }
+            String where = parallel + " " + cm + " cm after " + after + ": " + d.assist.phase();
+            assertFalse(where, d.assist.guiding());
+            assertTrue(where + " stood " + most, most < 6);
+        }
     }
 
     /** In the space and about straight is parked, wherever the plan would still have gone. */

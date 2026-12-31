@@ -574,6 +574,52 @@ namespace camera_stream_manager
                 .detach();
         }
 
+        /**
+         * Puts the clip being written on the stick every few seconds, on a thread of its own.
+         *
+         * <p>The kernel keeps up to half a minute in memory. When the stick is pulled out or the power goes, everything
+         * up to the last push is there, and ClipRepair makes a playable clip of it.
+         */
+        class ClipPusher
+        {
+        public:
+            void start(int fd)
+            {
+                stop();
+                const int own = dup(fd);
+                if (own < 0) return;
+                state_ = std::make_shared<State>();
+                std::thread([own, state = state_]()
+                            {
+                    std::unique_lock<std::mutex> wait(state->mutex);
+                    while (!state->cv.wait_for(wait, std::chrono::seconds(4), [&] { return state->done; }))
+                    {
+                        wait.unlock();
+                        { std::lock_guard<std::mutex> lock(gFlushMutex); gFlushesInFlight++; }
+                        const bool gone = fdatasync(own) != 0;
+                        { std::lock_guard<std::mutex> lock(gFlushMutex); gFlushesInFlight--; }
+                        gFlushCv.notify_all();
+                        wait.lock();
+                        if (gone) break;
+                    }
+                    close(own); })
+                    .detach();
+            }
+            /** Does not wait: a slow stick must not hold up the next clip. */
+            void stop()
+            {
+                if (!state_) return;
+                { std::lock_guard<std::mutex> lock(state_->mutex); state_->done = true; }
+                state_->cv.notify_all();
+                state_.reset();
+            }
+            ~ClipPusher() { stop(); }
+
+        private:
+            struct State { std::mutex mutex; std::condition_variable cv; bool done = false; };
+            std::shared_ptr<State> state_;
+        };
+
         void syncDirectoryOf(const std::string &path)
         {
             const size_t cut = path.find_last_of('/');
@@ -1643,6 +1689,8 @@ namespace camera_stream_manager
                     return false;
                 }
 
+                pusher_.start(outFd_);
+
                 allocateCanvas();
                 encoderFrame_.resize(static_cast<size_t>(gridWidth_) * static_cast<size_t>(totalHeight_) * 3U / 2U);
                 frameDurationUs_ = 1000000LL / std::max(1, fps_);
@@ -2203,6 +2251,7 @@ namespace camera_stream_manager
                     return;
                 }
 
+                pusher_.stop();
                 // The encoder thread reads the codec on every pass: it has to be gone before
                 // the codec is. It cannot be this thread - finalize() is called from outside -
                 // but check anyway rather than deadlock if that ever changes.
@@ -2638,6 +2687,7 @@ namespace camera_stream_manager
             AMediaCodec *codec_ = nullptr;
             AMediaMuxer *muxer_ = nullptr;
             int outFd_ = -1;
+            ClipPusher pusher_;
             ssize_t trackIndex_ = -1;
             bool muxerStarted_ = false;
             bool eosQueued_ = false;

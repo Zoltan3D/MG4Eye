@@ -46,7 +46,11 @@ public final class Album {
         try {
             Files.createDirectories(to.toPath());
             Files.copy(film.toPath(), part.toPath());
-            return part.renameTo(file) ? file : null;
+            // On the stick for real before it is announced: the driver may pull it out right away.
+            try (java.io.RandomAccessFile written = new java.io.RandomAccessFile(part, "rw")) { written.getFD().sync(); }
+            if (!part.renameTo(file)) return null;
+            DashcamStorageManager.syncDirectory(to);
+            return file;
         } catch (IOException | RuntimeException full) { part.delete(); return null; }
         finally { StorageIoGate.end(); }
     }

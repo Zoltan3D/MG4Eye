@@ -67,6 +67,8 @@ public final class MosaicState {
         return tune != null && tune.on(Opt.BAR) && idle > 6 && screen == Screen.CAMERAS && !editing && park == null && !reversing && message.isEmpty();
     }
     public int rearCm = -1, frontCm = -1, level = -1;
+    /** Something crosses behind the car: 1 from the left, 2 from the right, 3 both. */
+    public int cross;
     /** Cameras with a usable picture, one bit each (left, right, front, rear). */
     public int cameras = 15;
     /** Parking help while it is on screen, otherwise null. */
@@ -131,5 +133,8 @@ public final class MosaicState {
     public String channel = "";
     /** The space belongs to a charger. */
     public boolean charging;
+    /** The code for the phone while it is on screen, or null. */
+    public Share share;
+    public static final class Share { public boolean[][] code; public String address = "", problem = ""; }
     public String message = "", toast = "";
 }

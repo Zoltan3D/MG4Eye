@@ -11,7 +11,7 @@ public final class MosaicChrome {
     public enum Action { NONE, CLOSE, ARRANGE, DONE, UNDO, RESET, KERB, SAVE_EVENT, SETTINGS, SCENE, TEMPLATE, CELL, CHOICE, DISMISS, PARK, PARK_KIND, PARK_SIDE, PARK_GO, PARK_AGAIN,
             VIDEOS, BACK, TAB, PAGE, CARD, PLAY, SKIP, SEEK, FLAT, GLASS, PHONE, DASHCAM, PICK, PICK_ALL, CLIP_LOCK, CLIP_DELETE,
             TUNE_PAGE, TUNE_SET, TUNE_TRY, TUNE_VIEW, TUNE_UNDO, TUNE_RESET, TUNE_PROFILE, TUNE_MORE, TRAILER, WAKE,
-            ALIGN, LOOK, SHOT, FILM, PARK_POST, SCORE_OK, EJECT }
+            ALIGN, LOOK, SHOT, FILM, PARK_POST, PARK_AT, SCORE_OK, EJECT, SHARE }
     public static final class Hit {
         public final Action action;
         /** Second number: the new value of a setting. */
@@ -30,8 +30,8 @@ public final class MosaicChrome {
             RAIL_DRIVE = {Action.CLOSE, Action.SAVE_EVENT, Action.VIDEOS, Action.KERB, Action.PARK, Action.SETTINGS};
     /** Reversing: only what helps to park, in the same places as before. */
     private static final Action[] RAIL_REVERSE = {Action.CLOSE, Action.SAVE_EVENT, null, Action.KERB, Action.PARK},
-            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, null, Action.EJECT, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS},
-            RAIL_CLIPS = {Action.BACK, Action.PICK, null, Action.EJECT, Action.PHONE, Action.DASHCAM}, RAIL_PICK = {Action.BACK}, RAIL_WATCH = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS, Action.CLIP_LOCK, Action.CLIP_DELETE};
+            RAIL_PARK = {Action.CLOSE, Action.SAVE_EVENT, null, null, Action.PARK}, RAIL_VIDEOS = {Action.BACK, null, Action.SHARE, Action.EJECT, Action.PHONE, Action.DASHCAM}, RAIL_REPLAY = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS},
+            RAIL_CLIPS = {Action.BACK, Action.PICK, Action.SHARE, Action.EJECT, Action.PHONE, Action.DASHCAM}, RAIL_PICK = {Action.BACK}, RAIL_WATCH = {Action.BACK, Action.FILM, Action.FLAT, Action.GLASS, Action.CLIP_LOCK, Action.CLIP_DELETE};
     private static final Action[] RAIL_EDIT = {Action.DONE, Action.UNDO, Action.RESET};
     private static Action[] rail(MosaicState m) {
         if (m.screen != MosaicState.Screen.CAMERAS) return m.screen == MosaicState.Screen.VIDEOS ? m.picking ? RAIL_PICK : m.tab > 0 && m.clips.length > 0 ? RAIL_CLIPS : RAIL_VIDEOS : m.watched >= 0 ? RAIL_WATCH : RAIL_REPLAY;
@@ -197,6 +197,7 @@ public final class MosaicChrome {
     public Hit hit(MosaicState m, float x, float y) {
         look(m);
         if (m.score != null && m.screen == MosaicState.Screen.CAMERAS) return new Hit(Action.SCORE_OK, -1);
+        if (m.screen == MosaicState.Screen.VIDEOS && m.share != null) return new Hit(Action.SHARE, 0);
         if (m.screen == MosaicState.Screen.TUNE) return tuning.hit(m, model(), width, height, s, x, y);
         // The first touch only brings the buttons back.
         if (hidden) return new Hit(Action.WAKE, -1);
@@ -219,7 +220,7 @@ public final class MosaicChrome {
         if (m.screen == MosaicState.Screen.VIDEOS) return videos.hit(m, width, height, rail(), s, x, y);
         if (m.looks()) { Hit look = looks(m, x, y); if (look != null) return look; }
         if (m.screen == MosaicState.Screen.REPLAY) return videos.hitPlayer(m, width, height, rail(), s, x, y);
-        if (m.park != null) { int[] post = parkPanel.post(m, cells(m)[0], x, y); return post != null ? new Hit(Action.PARK_POST, post[0], post[1]) : new Hit(parkPanel.hit(m, width, height, rail(), s, x, y), -1); }
+        if (m.park != null) { int[] post = parkPanel.post(m, cells(m)[0], x, y); if (post != null) return new Hit(Action.PARK_POST, post[0], post[1]); post = parkPanel.ground(m, cells(m)[0], x, y); return post != null ? new Hit(Action.PARK_AT, post[0], post[1]) : new Hit(parkPanel.hit(m, width, height, rail(), s, x, y), -1); }
         if (m.editing) for (int i = 0; i < MosaicTemplate.values().length; i++) if (in(template(i), x, y)) return new Hit(Action.TEMPLATE, i);
         if (m.editing) for (int i = 0; i < MosaicScene.values().length; i++) if (in(tab(i), x, y)) return new Hit(Action.SCENE, i);
         if (m.zoomed >= 0) return new Hit(Action.CELL, m.zoomed);
@@ -249,6 +250,7 @@ public final class MosaicChrome {
             }
             rail(p, m);
             if (!m.message.isEmpty() && m.screen == MosaicState.Screen.REPLAY) banner(p, m.message, (height - 72 * s) / 2, AMBER);
+            if (m.share != null && m.screen == MosaicState.Screen.VIDEOS) share(p, m);
             if (!m.toast.isEmpty()) banner(p, m.toast, height - 100 * s, accent); else film(p, m);
             return;
         }
@@ -270,6 +272,36 @@ public final class MosaicChrome {
         if (!m.message.isEmpty()) banner(p, m.message, (height - 72 * s) / 2, AMBER);
         if (m.score != null) score(p, m);
         else if (!m.toast.isEmpty()) banner(p, m.toast, height - 100 * s, accent);
+    }
+    /** The code to scan. Black on white whatever the colours of the app: that is what phones read. */
+    private void share(Painter p, MosaicState m) {
+        boolean fr = m.french, ok = m.share.code != null;
+        float w = (ok ? 1180 : 900) * s, h = (ok ? 540 : 300) * s, x = rail() + (width - rail() - w) / 2, y = (height - h) / 2;
+        p.fillRound(rail(), 0, width - rail(), height, 0, 0xB0080A0D);
+        p.fillRound(x, y, w, h, 32 * s, 0xFF161C24);
+        if (!ok) {
+            p.text(m.share.problem, x + w / 2, y + h / 2 - 34 * s, 32 * s, true, Painter.CENTER, TEXT);
+            p.text(fr ? "Partage la connexion de ton téléphone avec la voiture, puis réessaie" : "Share your phone's connection with the car, then try again", x + w / 2, y + h / 2 + 24 * s, 24 * s, false, Painter.CENTER, MUTED);
+            return;
+        }
+        int n = m.share.code.length;
+        float side = h - 72 * s, one = (float) Math.floor(side / (n + 8)), left = x + 36 * s + (side - one * n) / 2, top = y + 36 * s + (side - one * n) / 2;
+        p.fillRound(x + 36 * s, y + 36 * s, side, side, 18 * s, 0xFFFFFFFF);
+        for (int r = 0; r < n; r++) for (int c = 0; c < n; ) {
+            int from = c;
+            while (c < n && m.share.code[r][c]) c++;
+            if (c > from) p.fillRound(left + from * one, top + r * one, (c - from) * one, one, 0, 0xFF000000); else c++;
+        }
+        float tx = x + 36 * s + side + 44 * s;
+        p.text(fr ? "Tes vidéos sur ton téléphone" : "Your videos on your phone", tx, y + 92 * s, 34 * s, true, Painter.LEFT, TEXT);
+        String[] steps = fr ? new String[]{"1.  Le téléphone et la voiture sur le même", "     Wi-Fi, ou le partage de connexion du téléphone", "2.  Vise ce code avec l’appareil photo", "3.  Regarde ou garde ce que tu veux"}
+                : new String[]{"1.  Phone and car in the same Wi-Fi,", "     or the hotspot of the phone", "2.  Point the camera at this code", "3.  Watch or save what you like"};
+        for (int i = 0; i < steps.length; i++) p.text(steps[i], tx, y + (164 + i * 44) * s, 25 * s, false, Painter.LEFT, 0xFFD5DDE5);
+        String url = m.share.address.replaceFirst("^http://", "");
+        float size = 25 * s, room = x + w - 36 * s - tx, wide = p.measure(url, size, true);
+        p.text(url, tx, y + 376 * s, wide > room ? size * room / wide : size, true, Painter.LEFT, accent);
+        p.text(fr ? "Se ferme tout seul après 10 minutes sans rien faire." : "Closes by itself after ten quiet minutes.", tx, y + 432 * s, 21 * s, false, Painter.LEFT, MUTED);
+        p.text(fr ? "Touche l’écran pour revenir" : "Tap the screen to go back", tx, y + 470 * s, 21 * s, false, Painter.LEFT, MUTED);
     }
     private void film(Painter p, MosaicState m) {
         if (m.film < 0) return;
@@ -302,6 +334,7 @@ public final class MosaicChrome {
         if (fits && kind != TileKind.KERB && (m.names() > 0 || close)) p.text(label, x + 22 * s, y + 30 * s, 23 * s, true, Painter.LEFT, fade(TEXT, close ? 1 : m.names()));
         if (kind == TileKind.KERB) kerb(p, m, c, s);
         if (cm > 0) distance(p, x + w / 2, y + 48 * s, cm, s);
+        if (kind.camera() == 3) for (int side = 0; side < 2; side++) if ((m.cross >> side & 1) != 0) crossing(p, side == 0 ? x + 58 * s : x + w - 58 * s, y + h / 2, side == 0 ? 1 : -1, s);
         int camera = kind.camera();
         if (camera >= 0 ? (m.cameras >> camera & 1) == 0 : m.cameras != 15) {
             String lost = camera >= 0 || m.cameras == 0 ? (m.french ? "Pas d’image" : "No picture") : (m.french ? "Caméra manquante" : "Camera missing");
@@ -311,6 +344,11 @@ public final class MosaicChrome {
         }
     }
 
+    /** Someone comes from this side: two arrows into the picture. */
+    private static void crossing(Painter p, float cx, float cy, int way, float s) {
+        p.fillRound(cx - 44 * s, cy - 44 * s, 88 * s, 88 * s, 26 * s, 0xE6101318);
+        for (int i = 0; i < 2; i++) { float x = cx + way * (i * 24 - 20) * s; p.polyline(new float[]{x, cy - 20 * s, x + way * 18 * s, cy, x, cy + 20 * s}, false, 7 * s, AMBER); }
+    }
     /** Colour bands follow the car's own sensor levels: red under 60 cm, amber under 1 m. */
     static int distanceColor(int cm) { return cm < 60 ? RED : cm < 100 ? AMBER : GREEN; }
 
@@ -404,6 +442,9 @@ public final class MosaicChrome {
                 case PHONE:
                     p.strokeRound(cx - 13 * s, cy - 23 * s, 26 * s, 46 * s, 7 * s, 4 * s, ink);
                     p.polyline(new float[]{cx - 4 * s, cy + 15 * s, cx + 4 * s, cy + 15 * s}, false, 3 * s, ink); break;
+                case SHARE: // the corners of a code
+                    for (int j = 0; j < 3; j++) { float ax = cx + (j == 1 ? 3 : -21) * s, ay = cy + (j == 2 ? 3 : -21) * s; p.strokeRound(ax, ay, 18 * s, 18 * s, 4 * s, 4 * s, ink); p.fillRound(ax + 6.5f * s, ay + 6.5f * s, 5 * s, 5 * s, 0, ink); }
+                    for (int j = 0; j < 4; j++) p.fillRound(cx + (j % 2 == 0 ? 4 : 14) * s, cy + (j / 2 == 0 ? 4 : 14) * s, 6 * s, 6 * s, 0, ink); break;
                 case PICK: // a list with one mark set
                     p.strokeRound(cx - 22 * s, cy - 22 * s, 44 * s, 44 * s, 10 * s, 4 * s, ink);
                     line(p, ink, false, cx - 10 * s, cy + 1 * s, cx - 2 * s, cy + 9 * s, cx + 12 * s, cy - 8 * s); break;
@@ -480,7 +521,8 @@ public final class MosaicChrome {
             case PICK: return fr ? "Sélection" : "Select";
             case CLIP_LOCK: return locked(m) ? fr ? "Verrouillée" : "Locked" : fr ? "Verrouiller" : "Lock";
             case CLIP_DELETE: return m.sure ? fr ? "Sûr ?" : "Sure?" : fr ? "Supprimer" : "Delete";
-            case PHONE: return fr ? "Téléphone" : "Phone";
+            case PHONE: return fr ? "Alertes tél." : "Alerts";
+            case SHARE: return fr ? "Code QR" : "QR code";
             default:
                 switch (m.rec) {
                     case RECORDING: return fr ? "Garder clip" : "Keep clip";

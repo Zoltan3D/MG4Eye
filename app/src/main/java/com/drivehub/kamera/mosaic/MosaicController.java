@@ -28,12 +28,12 @@ public final class MosaicController {
     private float zoomHold;
     private boolean kerb, left, right;
     private int gear = UNKNOWN;
-    /** Last indicator used: usually the side of the space. */
     /** In P since the last real drive, and the way out not offered yet. */
     private boolean stoodStill, offered;
     /** Side of the kerb when the help parked the car, or empty. */
     private String parkedKerb;
     private String outSensors = "";
+    /** Last indicator used: usually the side of the space. */
     private boolean lastLeft, settled = true, stubborn;
     private final Maneuver way = new Maneuver(new SteeringModel().maxCurvaturePerMm() * 1000);
     private boolean wantGround;
@@ -92,7 +92,7 @@ public final class MosaicController {
         return refresh() | changed | interrupted;
     }
 
-    public void opened() { state.look = 0; state.score = null; state.alignOff = false; kerb = false; state.park = null; state.way = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.idle = 0; state.zoomCm = 0; state.toast = tune.on(Opt.SAFETY) ? safety(state.french) : ""; refresh(); }
+    public void opened() { state.look = 0; state.share = null; state.score = null; state.alignOff = false; kerb = false; state.park = null; state.way = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.idle = 0; state.zoomCm = 0; state.toast = tune.on(Opt.SAFETY) ? safety(state.french) : ""; refresh(); }
     static String safety(boolean french) { return french ? "Regarde aussi autour de toi" : "Look around you as well"; }
 
     // ---- marks for parking ----
@@ -145,10 +145,11 @@ public final class MosaicController {
     }
 
     // ---- videos ----
-    public void openVideos(int tab) { state.picking = false; state.screen = MosaicState.Screen.VIDEOS; state.tab = tab; state.page = 0; state.unseen = false; state.zoomed = -1; leaveEditing(); }
+    public void openVideos(int tab) { state.picking = false; state.share = null; state.screen = MosaicState.Screen.VIDEOS; state.tab = tab; state.page = 0; state.unseen = false; state.zoomed = -1; leaveEditing(); }
     /** One step back; false when the cameras are already on screen. */
     public boolean back() {
         if (state.screen == MosaicState.Screen.CAMERAS) return false;
+        if (state.share != null) { state.share = null; return true; }
         if (state.screen == MosaicState.Screen.VIDEOS && state.picking) { state.picking = false; return true; }
         state.playing = false; state.alignOff = false; state.look = 0;
         state.screen = state.screen == MosaicState.Screen.REPLAY ? MosaicState.Screen.VIDEOS : MosaicState.Screen.CAMERAS;
@@ -212,6 +213,7 @@ public final class MosaicController {
             case ALIGN: align(h.index); return true;
             case LOOK: state.look = h.index; return true;
             case SCORE_OK: state.score = null; return true;
+            case PARK_AT: parkAt(h.index / 1000.0, h.value / 1000.0); return true;
             case PARK_POST: if (state.park != null) { park.postAt(h.index / 1000.0, h.value / 1000.0); double[] at = park.post(); store.put(KEY_POST, Math.round(at[0] * 100) + " " + Math.round(at[1] * 100)); } return true;
             case TUNE_UNDO: if (state.tunePage == Opt.Page.ALIGN) { if (!turns.isEmpty()) align(turns.remove(turns.size() - 1)); return true; } tune.undo(); state.glass = tune.get(Opt.GLASS); return true;
             case TUNE_RESET: if (certain()) { if (state.tunePage == Opt.Page.ALIGN) { turns.add(state.align); align(Alignment.NONE); return true; } tune.mark(); tune.reset(state.tunePage); state.glass = tune.get(Opt.GLASS); } return true;
@@ -281,7 +283,7 @@ public final class MosaicController {
     private boolean leaving(float kmh, boolean still) {
         if (gear == P) { if (!stoodStill) offered = false; stoodStill = true; }
         if (kmh > 8) { stoodStill = false; if (!parkedKerb.isEmpty()) remember(""); }
-        if (!stoodStill || !still || offered || state.park != null || state.editing || left == right) return false;
+        if (!stoodStill || !still || offered || state.park != null || state.editing || left == right || state.screen != MosaicState.Screen.CAMERAS) return false;
         // Indicating left means that the kerb is on the right.
         boolean kerbRight = left;
         boolean close = metres(state.frontCm) > 0 || metres(state.rearCm) > 0;
@@ -369,6 +371,15 @@ public final class MosaicController {
         outSensors = "";
         park.place(spot); state.onLines = false; settled = false; tries = 2;
     }
+    /** A tap on the ground: this space, please. */
+    private void parkAt(double forward, double side) {
+        if (state.park == null || park.phase() != ParkAssist.Phase.PLACE || park.spot().leaving) return;
+        ParkSpot s = park.spot();
+        // Tapped into the frame itself: it already is the one.
+        if (Math.abs(forward - s.forward) < (s.parallel ? s.length / 2 : 1.1) && Math.abs(side - s.side) < (s.parallel ? 1.1 : s.length / 2)) return;
+        parkMoved(s.movedTo(forward, Math.abs(side) < 1.2 ? s.side : side));
+        tries = 0; stubborn = false;
+    }
     /** Shows the same place again, over the old one. */
     public void wayAgain() { if (state.way != null && way.phase() == Maneuver.Phase.SAVED) { way.load(null); wantGround = true; } }
     /** Set when the present place has to be recognised; {@link Maneuver#locate} takes a moment, so the owner runs it aside. */
@@ -385,7 +396,8 @@ public final class MosaicController {
             lookedFor = 0; seenFrom = park.whereabouts();
             // Bays follow each other closely: look at the one beside the car and at the next one in turn.
             probe++;
-            return new LineFinder.Request(park.caught() ? park.spot() : beside(park.home(), probe % 2 == 0 ? 0 : 0.9), false);
+            // A kerb row is read as a whole, always from where the driver is.
+            return new LineFinder.Request(park.home().parallel ? park.home() : park.caught() ? park.spot() : beside(park.home(), probe % 2 == 0 ? 0 : 0.9), false);
         }
         if (settled) return null;
         settled = true;
@@ -402,13 +414,19 @@ public final class MosaicController {
         if (state.park != null && found.spot == null && !found.request.follow() && settled && park.phase() == ParkAssist.Phase.PLACE && !park.following() && !park.caught() && !park.spot().parallel && tries < 2) { tries++; settled = false; return; }
         if (state.park == null || found.spot == null || state.grip != ParkPanel.Grip.NONE) return;
         if (found.request.follow()) park.correct(found.request.guess(), found.spot, 0.35);
-        else if (park.following() || park.caught()) { if (seenFrom != null) { park.catchOn(park.since(seenFrom, found.spot)); state.onLines = park.caught(); } }
-        else if (park.phase() == ParkAssist.Phase.PLACE && settled) { park.place(found.spot); state.onLines = true; }
+        else if (park.following() || park.caught()) {
+            if (seenFrom == null) return;
+            ParkSpot[] row = found.row.length > 0 ? found.row.clone() : found.request.guess().parallel ? new ParkSpot[0] : new ParkSpot[]{found.spot};
+            for (int i = 0; i < row.length; i++) row[i] = park.since(seenFrom, row[i]);
+            park.offer(row, found.taken);
+            state.onLines = park.caught();
+        }
+        else if (park.phase() == ParkAssist.Phase.PLACE && settled) { park.place(found.row.length > 0 ? park.pick(found.row, found.taken) : found.spot); state.onLines = true; }
     }
     private static double metres(int cm) { return cm > 0 && cm < 150 ? cm / 100.0 : -1; }
     public void parkSide() {
         if (state.way != null) { state.waySlot = (state.waySlot + 1) % 3; way.load(store.get(KEY_WAY + state.waySlot)); return; }
-        park.place(park.spot().otherSide()); state.onLines = false;
+        park.place(park.spot().otherSide()); state.onLines = false; settled = stubborn = false; tries = 0;
     }
     /** The one big button: start, or point at the space again. */
     public void parkGo() {

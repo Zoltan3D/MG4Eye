@@ -231,7 +231,7 @@ public class RecordingService extends Service {
         try { CameraProbe.releaseCombinedCameras(); }
         catch (Throwable error) { DevRuntimeLog.add(TAG, "release failed: " + error); }
         File unfinished = recordingFile;
-        if (unfinished != null && !isReadableClip(unfinished)) discardClip(unfinished);
+        if (unfinished != null && !isReadableClip(unfinished) && !mend(unfinished)) discardClip(unfinished);
         setRecordingFile(null);
     }
 
@@ -409,7 +409,7 @@ public class RecordingService extends Service {
                 && SurveillancePolicy.isClip(name.substring(0, name.length() - 5)));
         if (partials != null) for (File partial : partials) {
             if (!partial.isFile() || java.nio.file.Files.isSymbolicLink(partial.toPath())) continue;
-            if (isReadableClip(partial)) {
+            if (isReadableClip(partial) || mend(partial)) {
                 File complete = new File(directory, partial.getName().substring(0, partial.getName().length() - 5));
                 if (!complete.exists() && !partial.renameTo(complete)) throw new IOException("clip_finalize_failed");
             } else discardClip(partial);
@@ -536,6 +536,42 @@ public class RecordingService extends Service {
         } catch (Exception e) { DevRuntimeLog.add(TAG, "unreadable " + file + ": " + e); }
         finally { extractor.release(); }
         return false;
+    }
+
+    /** A clip cut short is not lost: see {@link ClipRepair}. */
+    private boolean mend(File file) {
+        if (!ClipRepair.broken(file) || !StorageIoGate.begin()) return false;
+        try {
+            String name = file.getName();
+            File[] near = file.getParentFile().listFiles((dir, other) -> other.endsWith(".mp4") && !other.equals(name));
+            if (near == null) near = new File[0];
+            // The one before is the most likely to have been filmed the same way.
+            java.util.Arrays.sort(near, java.util.Comparator.comparing((File f) -> f.getName().compareTo(name) > 0)
+                    .thenComparing(File::getName, java.util.Comparator.reverseOrder()));
+            boolean ok = ClipRepair.repair(file, java.util.Arrays.copyOf(near, Math.min(6, near.length)), clipModel()) && isReadableClip(file);
+            DevRuntimeLog.add(TAG, "clip cut short " + name + (ok ? " repaired" : " could not be repaired"));
+            return ok;
+        } finally { StorageIoGate.end(); }
+    }
+    private File clipModel() { return new File(getFilesDir(), "clip.model"); }
+    private volatile File mended;
+    /** Clips cut short by a stick pulled out or a power cut, once per stick, while the new one is already being filmed. */
+    private void mendOld(File directory) {
+        if (directory.equals(mended)) return;
+        mended = directory;
+        Thread t = new Thread(() -> {
+            SystemClock.sleep(8000);
+            File[] all = directory.listFiles((dir, name) -> RecordingFiles.isLoopClip(name));
+            if (all == null) { mended = null; return; }
+            java.util.Arrays.sort(all, java.util.Comparator.comparing(File::getName, java.util.Comparator.reverseOrder()));
+            for (int i = 0; i < Math.min(60, all.length) && !destroyed && !usbEjectInProgress; i++) {
+                String key = ReviewFileAccess.key(all[i]);
+                if (!ReviewFileAccess.isWriting(key) && !ReviewFileAccess.isProtected(all[i])) mend(all[i]);
+                SystemClock.sleep(20);
+            }
+        }, "ClipRepair");
+        t.setPriority(Thread.MIN_PRIORITY);
+        t.start();
     }
 
     private void discardClip(File file) {
@@ -1052,6 +1088,7 @@ public class RecordingService extends Service {
                 break;
             }
             baseDir = resolved;
+            mendOld(baseDir);
 
             // Read every iteration so settings edits take effect between segments. USB and
             // internal storage carry separate retention limits.
@@ -1228,7 +1265,7 @@ public class RecordingService extends Service {
         DevRuntimeLog.add(TAG, "segment stop/finalize ms=" + (SystemClock.elapsedRealtime() - stoppingAt)
                 + " oem=" + urgent + "; device release time: " + CameraProbe.describeCameraFormats());
         if (!stopped || watchdogFailed || !isReadableClip(outputFile)) {
-            discardClip(outputFile);
+            if (!mend(outputFile)) discardClip(outputFile);
             setRecordingFile(null);
             if (urgent && stopped && !watchdogFailed) {
                 publishStatus(STATUS_PAUSED_OEM, 0, TOTAL_CAMERAS, "");
@@ -1248,6 +1285,7 @@ public class RecordingService extends Service {
             }
         }
         lastSegmentAt = SystemClock.elapsedRealtime();
+        if (!surveillance) ClipRepair.learn(outputFile, clipModel());
         return true;
     }
 
@@ -1663,7 +1701,7 @@ public class RecordingService extends Service {
         if (res.baseDir == null) {
             DevRuntimeLog.add("RecordingService", "Storage resolve failed: " + res.usbState);
             publishStatus(STATUS_ERROR, 0, TOTAL_CAMERAS, ERROR_USB_STORAGE + ": " + res.usbState);
-            usbMissing();
+            usbMissing(); mended = null;
             return null;
         }
         if (!ensureDirectoryExists(res.baseDir, "records base dir") || !res.baseDir.canWrite()) {
@@ -1710,7 +1748,7 @@ public class RecordingService extends Service {
         if (target == DashcamStorageManager.TARGET_USB_ONLY) {
             DevRuntimeLog.add("RecordingService", "USB storage failed in USB-only mode => stopping");
             publishStatus(STATUS_ERROR, 0, TOTAL_CAMERAS, ERROR_USB_STORAGE);
-            usbMissing();
+            usbMissing(); mended = null;
             return false;
         }
         usbRetryAfter = SystemClock.elapsedRealtime() + 60_000;
