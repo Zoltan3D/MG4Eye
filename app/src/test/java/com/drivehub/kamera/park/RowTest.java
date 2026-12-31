@@ -29,6 +29,41 @@ public class RowTest {
             return v;
         };
     }
+    /**
+     * The street where the driver parks most: a dashed line along the road, full lines across, and the edge of a sharp
+     * shadow running slowly over the lane.
+     */
+    private static LineFinder.Ground street(double road, double angle, double side, double shade, long seed) {
+        Random r = new Random(seed);
+        double c = Math.cos(angle), n = Math.sin(angle);
+        return (f, s) -> {
+            double a = road + f * c - s * n, b = f * n + s * c;
+            boolean dark = b < shade + 0.04 * a;
+            double v = (dark ? 45 : 112) + r.nextGaussian() * 6;
+            if (Math.abs(b - side) < 0.05 && ((a % 1 + 1) % 1) < 0.5) v = dark ? 85 : 205;
+            if (b > side && b < side + 2) for (double l : LINES) if (Math.abs(a - l) < 0.06) v = dark ? 85 : 205;
+            return (int) v;
+        };
+    }
+    @Test public void dashesAndASharpShadowDoNotConfuse() {
+        for (double angle : new double[]{0, 0.06, -0.06}) for (double shade : new double[]{-9, 0.4, 1.1, 1.9, 2.8, 9}) {
+            int seen = 0, looks = 0;
+            for (double road = 4; road < 21; road += 0.5) {
+                LineFinder.Result r = LineFinder.look(street(road, angle, 1.5, shade - 0.4, (long) (road * 10)), new LineFinder.Request(ParkSpot.suggest(true, true), false));
+                looks++;
+                boolean good = false;
+                for (ParkSpot s : r.row) {
+                    double at = road + s.forward * Math.cos(angle) - s.side * Math.sin(angle);
+                    for (double l : LINES) assertTrue("line inside at " + road + " shade " + shade + " angle " + angle + ": " + (at - s.length / 2) + ".." + (at + s.length / 2), Math.abs(l - at) > s.length / 2 - 0.5);
+                    int i = space(road, s, angle);
+                    good |= i >= 0 && i < 9;
+                }
+                if (good) seen++;
+            }
+            System.out.println("street: shade " + shade + " angle " + angle + ": " + seen + " of " + looks);
+            assertTrue("shade " + shade + " angle " + angle + ": " + seen + " of " + looks, seen > looks * 0.7);
+        }
+    }
     private static int space(double road, ParkSpot s, double angle) {
         double at = road + s.forward * Math.cos(angle) - s.side * Math.sin(angle);
         for (int i = 0; i + 1 < LINES.length; i++) if (Math.abs(at - (LINES[i] + LINES[i + 1]) / 2) < 0.35) return i;
@@ -97,8 +132,18 @@ public class RowTest {
             List<Integer> chosen = drive(new double[][]{{5, 12}}, new ArrayList<>());
             assertTrue(chosen.toString(), !chosen.contains(1) && chosen.contains(2));
             // Shade or a puddle can look like a car: whoever stops right beside it gets it all the same.
-            chosen = drive(new double[][]{{5, 6}, {0, 1}}, new ArrayList<>());
+            chosen = drive(new double[][]{{5, 7.4}, {0, 1}}, new ArrayList<>());
             assertEquals(chosen.toString(), -1, (int) chosen.get(chosen.size() - 1));
         } finally { occupied = -1; }
+    }
+    /** Stopped between a free space and an occupied one: never the occupied one, even if it is a little closer. */
+    @Test public void betweenTwoTheFreeOneIsMeant() {
+        ParkAssist a = new ParkAssist(new SteeringModel().maxCurvaturePerMm() * 1000);
+        a.begin(true, true);
+        ParkSpot h = a.home();
+        ParkSpot[] row = {h.movedTo(-6.5, h.side), h.movedTo(-0.6, h.side), h.movedTo(5.3, h.side)};
+        assertEquals(-0.6, a.pick(row, new boolean[]{true, false, false}).forward, 1e-9);
+        assertEquals(-6.5, a.pick(row, new boolean[3]).forward, 1e-9);
+        assertEquals("right beside it", -4.3, a.pick(new ParkSpot[]{h.movedTo(-4.3, h.side), h.movedTo(1.6, h.side)}, new boolean[]{true, false}).forward, 1e-9);
     }
 }

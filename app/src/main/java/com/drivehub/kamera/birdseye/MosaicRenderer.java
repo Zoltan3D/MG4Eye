@@ -340,6 +340,13 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
                     GLES20.glScissor(q[0], surfaceHeight - q[1] - q[3], q[2], q[3]);
                     drawKerb(around, q[2] / (float) Math.max(1, q[3]), end == 0, visible);
                 }
+                else if (p.kinds[i] == TileKind.CORNER) drawCorner(around, aspect, corner, p.reverse, visible, r[3], true);
+                else if (p.kinds[i] == TileKind.CORNERS) for (int k = 0; k < 4; k++) {
+                    int w = r[2] / 2, h = r[3] / 2, left = r[0] + (k % 2) * (r[2] - w), low = surfaceHeight - r[1] - (k < 2 ? h : r[3]);
+                    GLES20.glViewport(left, low, w, h);
+                    GLES20.glScissor(left, low, w, h);
+                    drawCorner(around, w / (float) Math.max(1, h), k, p.reverse, visible, h, false);
+                }
                 else if (p.kinds[i] == TileKind.ORBIT || p.kinds[i] == TileKind.GAME) drawOrbit(around, aspect, p.kinds[i] == TileKind.GAME, visible, fresh);
                 else if (p.kinds[i] == TileKind.PLANET) drawPlanet(around, aspect, visible);
                 else drawLens(lenses[i], p.kinds[i], flat, visible, recent, fresh);
@@ -421,6 +428,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         double kmh = still ? crawlKmh : speedKmh;
         nowKmh = kmh; nowSeconds = seconds;
         double bend = steering.angles().curvaturePerMm;
+        corner = com.drivehub.kamera.steering.BodyOutline.swinging(bend, corner);
         trail.move(kmh, bend * 1000, seconds);
         swing += ((Double.isFinite(bend) ? bend : 0) * 1000 * Math.min(1, Math.abs(kmh) / 12) * Math.signum(kmh) - swing) * Math.min(1, seconds * 2.5);
         rolling = WheelRoll.next(rolling, kmh, seconds);
@@ -564,7 +572,75 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         // The parking help draws its own target; the corridor of the present wheel angle would only confuse.
         overlays(mvp, scene, fresh, true, p.topSpanMm <= 0);
         if (p.topSpanMm <= 0) marks(mvp, scene, marksBehind, marksAhead, true);
+        if (p.reverse && turned()) limits(mvp, scene, Math.max(22, height / 260), false, 1 << corner);
         drawCar(scene, mvp, (float) scene.car.centerX, (float) scene.car.centerY + 1500, -9000, solid(false));
+    }
+
+    /** Front corner that swings out with the wheels as they stand. */
+    private volatile int corner;
+    public int corner() { return corner; }
+    private volatile boolean touching;
+    /** This corner would go over the kerb. */
+    public void setTouching(boolean on) { touching = on; }
+    private boolean turned() { return Math.abs(steering.angles().curvaturePerMm) * 4100 > 0.2; }
+
+    /** The ground around one corner of the car, straight from above and close, with the exact end of the body and the way this corner goes. */
+    private void drawCorner(Surroundings around, float aspect, int which, boolean back, int visible, int pixels, boolean body) {
+        RivelaScene scene = around.scene;
+        boolean right = (which & 1) != 0, rear = which >= 2;
+        // Most of the picture lies on the side the car goes to.
+        float h = Math.max(2500, 2150 / Math.max(0.3f, aspect)), w = h * aspect, shift = (rear == back ? 0.12f : 0.26f) * h * (back ? 1 : -1);
+        float cx = (float) scene.car.centerX + (right ? 1 : -1) * ((float) scene.car.width / 2 + w * 0.13f), cy = (float) (rear ? scene.car.rear() : scene.car.front()) + shift;
+        Matrix.orthoM(mvp, 0, cx - w / 2, cx + w / 2, cy + h / 2, cy - h / 2, 9000, -9000);
+        flatGround = ground(around.flat, flatGround);
+        drawGround(flatGround, scene, mvp, visible);
+        drawMemory(scene, mvp, 1);
+        // The car itself four times over would be too much for the head unit; there its outline has to do.
+        if (body) drawCar(scene, mvp, (float) scene.car.centerX, (float) scene.car.centerY + 1500, -9000, solid(false));
+        // At the end that follows, only the side that leaves the way of the other end matters.
+        boolean follows = rear != back, outer = right == ((corner & 1) != 0);
+        limits(mvp, scene, Math.max(12, h * 4.5 / Math.max(1, pixels)), true, !follows || outer != rear ? 1 << which : 0);
+    }
+
+    /**
+     * The exact end of the body on the ground, and where its corners go. Drawn into every picture that shows the ground.
+     * @param thin width of the lines in mm @param line the body itself @param corners one bit for each of {@link com.drivehub.kamera.steering.BodyOutline}
+     */
+    private void limits(float[] matrix, RivelaScene scene, double thin, boolean line, int corners) {
+        if (overlaysFailed || set(Opt.LIMITS) == 0) return;
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+        disableAttributes();
+        try {
+            if (bandPass == null) bandPass = new SoftBandPass();
+            bandPass.begin(matrix);
+            if (line) bandPass.band(onRoad(scene, com.drivehub.kamera.steering.BodyOutline.line()), (float) thin, 0xF0F2F5F8, (float) thin / 3);
+            Plan p = plan;
+            boolean back = steering.angles().guidanceDirection == null ? p != null && p.reverse : steering.angles().guidanceDirection == WheelGuides.Direction.REVERSE;
+            double bend = steering.angles().curvaturePerMm;
+            if (Double.isFinite(bend)) for (int i = 0; i < 4; i++)
+                if ((corners >> i & 1) != 0) bandPass.band(onRoad(scene, com.drivehub.kamera.steering.BodyOutline.path(i, bend, back ? -2.6 : 2.6, 18)), (float) thin * 1.7f, touching && i == corner ? 0xF5FF4B4B : 0xF0FFC23D, (float) thin / 2);
+            bandPass.end();
+        } catch (RuntimeException optional) {
+            overlaysFailed = true;
+            for (int i = 0; i < 16 && GLES20.glGetError() != GLES20.GL_NO_ERROR; i++) { }
+            android.util.Log.w("Mosaic", "Overlays disabled", optional);
+        }
+        disableAttributes();
+        GLES20.glDisable(GLES20.GL_BLEND);
+    }
+    private static double[] onRoad(RivelaScene scene, double[] xy) { for (int i = 0; i < xy.length; i += 2) { xy[i] += scene.car.centerX; xy[i + 1] += scene.car.centerY; } return xy; }
+    /** In the picture of one camera: the end of the body, and only the ways that begin there. */
+    private void limits(float[] matrix, RivelaScene scene, TileKind kind) {
+        int outer = corner, ways = 0;
+        Plan p = plan;
+        if (turned()) switch (kind) {
+            // Backwards the lines for the wheels are behind the car; the front has none.
+            case FRONT: if (p != null && p.reverse) ways = 1 << outer; break;
+            case LEFT: ways = outer == 0 ? 1 : 1 << 2; break;
+            case RIGHT: ways = outer == 1 ? 1 << 1 : 1 << 3; break;
+            default:
+        }
+        limits(matrix, scene, 24, true, ways);
     }
 
     /** The ground next to one wheel, straight from above and three times as large as in the view from above. */
@@ -682,6 +758,8 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         GLES20.glFrontFace(GLES20.GL_CCW);
         drawMemory(scene, mvp, solid(true));
         if (game) tyres(scene); else overlays(mvp, scene, fresh, true);
+        Plan p = plan;
+        if (!game && p != null && p.reverse && turned()) limits(mvp, scene, 34, false, 1 << corner);
         drawCar(scene, mvp, ex, ey, ez, game ? 1 : solid(true));
     }
 
@@ -708,6 +786,7 @@ public final class MosaicRenderer implements GLSurfaceView.Renderer {
         // Lines over a frozen picture would be a lie.
         if (((recent >> camera) & 1) != 0 && (kind == TileKind.REAR || kind == TileKind.FRONT))
             overlays(lens.camera.mvp, scene, kind == TileKind.REAR ? fresh & 8 : fresh & 4, false);
+        if (((recent >> camera) & 1) != 0) limits(lens.camera.mvp, scene, kind);
         if (((recent >> camera) & 1) != 0) marks(lens.camera.mvp, scene, kind == TileKind.REAR && marksBehind, kind == TileKind.FRONT && marksAhead, false);
     }
 

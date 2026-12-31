@@ -300,6 +300,9 @@ public final class MosaicView extends FrameLayout {
         align();
         boolean again = controller.idle((float) seconds);
         again |= controller.nearest(sensors.spatialLevels(), sensors.frontSpatialLevels(), kmh, (float) seconds);
+        again |= controller.corner(tuning || !frame.steeringAvailable ? Double.NaN : frame.wheels.curvaturePerMm, kmh, (float) seconds);
+        if (tuning) state.corner = renderer.corner();
+        renderer.setTouching(state.cornerGap < 3);
         if (again) plan();
         state.cross = state.reversing && !player ? PdcReader.crossing() : 0;
         renderer.setNear(state.rearCm, state.frontCm, state.kerbRight);

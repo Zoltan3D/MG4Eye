@@ -124,7 +124,7 @@ public final class FineSpeed {
                 if (method.getName().equals("onSensorChanged") && args != null && args.length == 1) try { event = value(args[0]); eventMs = SystemClock.elapsedRealtime(); } catch (ReflectiveOperationException | RuntimeException other) { event = Double.NaN; }
                 return null;
             });
-            m.invoke(sensors, listener, SPEED, 0);
+            m.invoke(sensors, listener, SPEED, 10);
             return;
         }
     }

@@ -88,6 +88,7 @@ public class RandomUseTest {
     @Test public void nothingBreaksWhateverIsTapped() {
         Map<String, Integer> used = new HashMap<>();
         Strict painter = new Strict();
+        int corners = 0, edges = 0;
         for (int seed = 0; seed < 120; seed++) {
             Random r = new Random(seed);
             Map<String, String> saved = new HashMap<>();
@@ -114,7 +115,11 @@ public class RandomUseTest {
                     double signed = reversing ? -kmh : kmh, dt = r.nextInt(50) == 0 ? 2 : 0.1;
                     c.vehicle(gear, reversing, (float) kmh, r.nextInt(9) == 0, r.nextInt(9) == 0);
                     if (r.nextInt(4) == 0) { m.rearCm = r.nextBoolean() ? -1 : r.nextInt(160); m.frontCm = r.nextBoolean() ? -1 : r.nextInt(160); m.cross = r.nextInt(4); m.cameras = r.nextInt(6) == 0 ? r.nextInt(16) : 15; }
+                    if (r.nextInt(20) == 0) { m.kerbFront = r.nextBoolean() ? 0 : 1 + r.nextInt(130); m.kerbRear = m.kerbFront == 0 ? 0 : Math.max(1, m.kerbFront + r.nextInt(30) - 15); }
+                    c.corner(bend, (float) kmh, (float) dt);
+                    if (m.cornerOn) corners++;
                     c.drive(signed, bend, dt);
+                    if (m.park != null && m.park.edgeSeen()) edges++;
                     c.rolled(signed, bend, dt);
                     c.idle((float) dt);
                     c.nearest(r.nextBoolean() ? none : new int[]{r.nextInt(5), r.nextInt(5), r.nextInt(5), r.nextInt(5)}, none, (float) kmh, (float) dt);
@@ -154,7 +159,8 @@ public class RandomUseTest {
                 new MosaicController(store).opened();
             } catch (Throwable broken) { throw new AssertionError("seed " + seed + ", last" + last, broken); }
         }
-        System.out.println("tapped: " + new java.util.TreeMap<>(used) + ", drawn " + painter.calls);
+        System.out.println("tapped: " + new java.util.TreeMap<>(used) + ", drawn " + painter.calls + ", corner on screen " + corners + ", kerb kept to " + edges);
+        assertTrue(corners > 100 && edges > 10);
         for (String seldom : new String[]{"PARK_AT", "PARK_GO", "TUNE_SET", "CARD", "TEMPLATE", "CHOICE"}) assertTrue(seldom, used.containsKey(seldom));
     }
 }

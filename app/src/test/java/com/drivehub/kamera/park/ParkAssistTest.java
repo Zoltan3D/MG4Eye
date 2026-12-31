@@ -227,6 +227,33 @@ public class ParkAssistTest {
         assertTrue(d.assist.obstacle());
     }
 
+    /** The kerb over there is kept to while the car gets in all the same, and forgotten when it was only a shadow. */
+    @Test public void theKerbOnTheOtherSideIsRespectedButNeverSpoilsTheHelp() {
+        for (boolean right : new boolean[]{true, false}) {
+            ParkSpot spot = new ParkSpot(true, right, -4.2, right ? 2.5 : -2.5, 6.4);
+            ParkAssist free = new ParkAssist(LOCK);
+            free.begin(true, right); free.place(spot); free.settle();
+            assertEquals(ParkAssist.Problem.NONE, free.problem());
+            double needed = free.edgeNeeded();
+            int kept = 0;
+            for (double less = -0.5; less < 2; less += 0.1) {
+                ParkAssist a = new ParkAssist(LOCK);
+                a.begin(true, right); a.place(spot); a.settle();
+                a.seeEdge(needed - less);
+                for (int i = 0; i < 400; i++) a.update(0, 0, -1, -1, 0.05);
+                assertEquals("less by " + less, ParkAssist.Problem.NONE, a.problem());
+                if (a.edgeSeen()) { kept++; assertTrue("stays inside " + less, a.edgeNeeded() <= Math.max(needed - less, 0) + 0.3); assertTrue(a.moves() <= free.moves() + 2); }
+                assertTrue(a.confirm());
+            }
+            assertTrue("kept " + kept, kept > 1);
+            // What the driver has set stays, whatever the camera sees.
+            ParkAssist a = new ParkAssist(LOCK);
+            a.begin(true, right); a.place(spot); a.settle(); a.setEdge(needed + 1); a.settle();
+            a.seeEdge(needed - 0.2);
+            assertEquals(needed + 1, a.edge(), 1e-9);
+        }
+    }
+
     /** A wall or a bin where nobody drew one: the help must find another way or end, never leave the driver standing with "obstacle". */
     @Test public void somethingUnexpectedBehindIsNoDeadEnd() {
         for (boolean parallel : new boolean[]{true, false}) for (int cm : new int[]{25, 12}) for (double after : new double[]{0.4, 1.2, 2, 2.6}) {

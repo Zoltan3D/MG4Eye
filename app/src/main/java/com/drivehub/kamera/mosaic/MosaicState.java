@@ -20,13 +20,26 @@ public final class MosaicState {
     public TileKind kind(int cell) {
         if (screen == Screen.REPLAY) return VideosPanel.kind(this, cell);
         if (screen == Screen.TUNE) return TunePanel.kind(this, cell);
-        if (park != null) return cell == 0 ? TileKind.TOP : TileKind.REAR;
+        if (park != null) return cell == 0 ? TileKind.TOP : cell == 1 ? TileKind.REAR : TileKind.CORNER;
         if (cell == zoomed && look > 1 && layout.tile(cell) == TileKind.ORBIT) return look == 2 ? TileKind.PLANET : TileKind.GAME;
+        if (cell == cornerCell()) return TileKind.CORNER;
         return cell == borrowed() ? TileKind.TOP : layout.tile(cell);
+    }
+    /** The front corner that swings out while steering in reverse is on screen by itself; which one, 0 left or 1 right. */
+    public boolean cornerOn;
+    public int corner;
+    /** Centimetres left between the way of this corner and the kerb, below 1 when it goes over it, {@link #UNKNOWN} without a kerb in sight. */
+    public static final int UNKNOWN = 999;
+    public int cornerGap = UNKNOWN;
+    /** Cell lent to that corner, or -1. The last half metre behind the car goes first. */
+    public int cornerCell() {
+        if (!cornerOn || park != null || editing || zoomed >= 0 || screen != Screen.CAMERAS || zoomCm > 0 && zoomCm <= 50 || layout.find(TileKind.CORNER) >= 0 || layout.find(TileKind.CORNERS) >= 0) return -1;
+        for (TileKind k : new TileKind[]{TileKind.ORBIT, TileKind.LEFT, TileKind.RIGHT, TileKind.FRONT, TileKind.TOP}) { int i = layout.find(k); if (i >= 0) return i; }
+        return -1;
     }
     /** Cell lent to the automatic zoom, or -1. */
     public int borrowed() {
-        if (zoomCm <= 0 || editing || zoomed >= 0 || layout.find(TileKind.TOP) >= 0) return -1;
+        if (cornerCell() >= 0 || zoomCm <= 0 || editing || zoomed >= 0 || layout.find(TileKind.TOP) >= 0) return -1;
         int orbit = layout.find(TileKind.ORBIT);
         if (orbit >= 0) return orbit;
         for (int i = 0; i < layout.size(); i++) { TileKind k = layout.tile(i); if (k != TileKind.REAR && k != TileKind.FRONT) return i; }

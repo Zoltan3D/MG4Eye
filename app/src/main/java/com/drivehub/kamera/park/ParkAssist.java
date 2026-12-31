@@ -87,7 +87,7 @@ public final class ParkAssist {
     }
 
     // ---- driver ----
-    public void begin(boolean parallel, boolean right) { x = y = heading = 0; phase = Phase.PLACE; spot = home = ParkSpot.suggest(parallel, right); following = true; caught = false; edge = wall = Double.NaN; refused.clear(); check(); }
+    public void begin(boolean parallel, boolean right) { x = y = heading = 0; phase = Phase.PLACE; spot = home = ParkSpot.suggest(parallel, right); following = true; caught = false; edge = wall = notThat = Double.NaN; edgeSeen = false; refused.clear(); check(); }
 
     // ---- looking for a space ----
     /** Driving on this far from a chosen space means: not this one. */
@@ -137,8 +137,8 @@ public final class ParkAssist {
         ParkSpot best = null;
         double aim = spot().forward, low = 0;
         for (int i = 0; i < row.length; i++) {
-            // The driver stands beside it: whatever the picture says counts for less.
-            double u = unlikely(row[i], aim, i < taken.length && taken[i] ? 1.2 : 0);
+            // Where the driver stands exactly beside it, the picture counts for less; further away it decides.
+            double off = Math.abs(row[i].forward - aim), u = unlikely(row[i], aim, i < taken.length && taken[i] ? 1.2 + 1.5 * Math.max(0, off - 1) : 0);
             if (best == null || u < low) { best = row[i]; low = u; }
         }
         return best;
@@ -184,6 +184,9 @@ public final class ParkAssist {
         if (kmh <= STOPPED_KMH || past <= (caught && spot.parallel ? spot.length / 2 + 0.4 : Math.max(LET_GO, pastAtStop + 0.9))) return;
         if (!caught) { refused.add(onRoad(spot())); if (refused.size() > 6) refused.remove(0); }
         spot = home; x = y = heading = 0; following = true; caught = false;
+        // Further on the street may be wider.
+        if (edgeSeen) { edge = Double.NaN; edgeSeen = false; }
+        notThat = Double.NaN;
     }
     /** New position of the space, given in the car's present frame. */
     public void place(ParkSpot wanted) {
@@ -201,6 +204,7 @@ public final class ParkAssist {
         check();
     }
     public boolean confirm() {
+        if (phase == Phase.PLACE && edgeSeen && !judged) { settle(); judge(); settle(); }
         if (phase == Phase.PLACE && problem != Problem.NONE && !spot.leaving && problem != Problem.NO_ROOM) { if (!search.busy() && !tried) seek(); while (search.busy()) think(100000); }
         shuffles = 0; following = caught = false; refused.clear();
         if (phase != Phase.PLACE || problem != Problem.NONE) return false;
@@ -239,6 +243,7 @@ public final class ParkAssist {
         y += run * Math.sin(heading + turn / 2);
         heading += turn;
         if (phase == Phase.PLACE) {
+            judge();
             if (!spot.leaving) look();
             if (run != 0) check();
             else if (!tried && !following && !spot.leaving && problem != Problem.NONE && !search.busy() && idle >= 0.3) seek();
@@ -695,6 +700,32 @@ public final class ParkAssist {
         double[] q = pose();
         double least = out(q[0], q[1], q[2]) + (spot.parallel ? 0 : goalAxle()) + 0.05;
         edge = metres > 10 ? Double.NaN : Math.max(least, metres);
+        edgeSeen = false;
+        check();
+    }
+    // The kerb over there, seen by the camera under the mirror. It may just as well be a shadow or a painted line: it is
+    // kept to when the car gets in all the same, and forgotten when it costs too much.
+    private boolean edgeSeen, judged;
+    private int movesWithout;
+    private double notThat = Double.NaN;
+    /** The limit was found by the camera, not given by the driver. */
+    public boolean edgeSeen() { return edgeSeen && !Double.isNaN(edge); }
+    /** @param metres from the middle of the space to an edge on the other side of the road */
+    public void seeEdge(double metres) {
+        if (phase != Phase.PLACE || spot.leaving || !spot.parallel || following || caught || search.busy() || !Double.isNaN(edge) && !edgeSeen) return;
+        double[] q = pose();
+        metres = Math.max(metres, out(q[0], q[1], q[2]) + 0.05);
+        if (edgeSeen && Math.abs(edge - metres) < 0.1 || Math.abs(notThat - metres) < 0.3) return;
+        if (!edgeSeen && problem == Problem.NONE && edgeNeeded() + EDGE_GAP <= metres) return; // Far enough away for the plan as it is.
+        if (!edgeSeen) movesWithout = problem == Problem.NONE ? moves() : MAX_MOVES;
+        edge = metres; edgeSeen = true; judged = false;
+        check();
+    }
+    private void judge() {
+        if (!edgeSeen || judged || search.busy()) return;
+        judged = true;
+        if (problem == Problem.NONE && moves() <= movesWithout + 2) return;
+        notThat = edge; edge = Double.NaN; edgeSeen = false;
         check();
     }
     /** What the plan needs on that side, or the limit given by the driver; metres from the middle of the space. */

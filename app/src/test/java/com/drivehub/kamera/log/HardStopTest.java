@@ -29,8 +29,14 @@ public class HardStopTest {
     @Test public void anImpactCounts() {
         HardStop stop = new HardStop();
         for (int i = 0; i < 20; i++) assertFalse(stop.feed(i * 250, 50));
-        assertTrue(stop.feed(20 * 250, 22) || stop.feed(21 * 250, 5));
-        assertFalse("once", stop.feed(22 * 250, 0));
+        int told = 0;
+        for (int i = 20; i < 80; i++) if (stop.feed(i * 250, i == 20 ? 22 : 0)) told++;
+        assertEquals(1, told);
+    }
+    /** The signal drops to zero for a moment and is back: nothing happened. */
+    @Test public void aGapInTheSignalIsNoImpact() {
+        HardStop stop = new HardStop();
+        for (int i = 0; i < 60; i++) assertFalse(stop.feed(i * 250, i % 20 == 10 || i % 20 == 11 ? 0 : 50));
     }
     @Test public void aLostSignalIsNoAccident() {
         HardStop stop = new HardStop();

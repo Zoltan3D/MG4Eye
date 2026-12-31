@@ -60,7 +60,7 @@ public final class MosaicChrome {
         look(m);
         if (m.screen == MosaicState.Screen.TUNE) return tuning.cells(m, model(), width, height, s);
         if (m.screen == MosaicState.Screen.REPLAY) return videos.cells(m, width, height, Math.round(rail()), s);
-        if (m.park != null) return parkPanel.cells(width, height, Math.round(rail()), s);
+        if (m.park != null) return parkPanel.cells(width, height, Math.round(rail()), s, m.cornerOn);
         int gap = Math.round(8 * s), left = Math.round(rail()), w = width - left, h = height - (m.editing ? Math.round(strip()) : 0);
         int[][] out = new int[m.layout.size()][];
         for (int i = 0; i < out.length; i++) out[i] = m.layout.template.rect(i, left, 0, w, h, gap);
@@ -84,11 +84,11 @@ public final class MosaicChrome {
         float w = 226 * s, gap = 10 * s, x = rail() + ((width - rail()) - n * w - (n - 1) * gap) / 2;
         return new float[]{x + i * (w + gap), height - strip() + 12 * s, w, 54 * s};
     }
-    private float[] sheet() { float w = 1130 * s, h = 404 * s; return new float[]{rail() + (width - rail() - w) / 2, (height - h) / 2, w, h}; }
+    private float[] sheet() { float w = 1350 * s, h = 404 * s; return new float[]{rail() + (width - rail() - w) / 2, (height - h) / 2, w, h}; }
     private float[] choice(int i) {
         float[] p = sheet();
         float w = 206 * s, h = 138 * s, gx = 14 * s;
-        return new float[]{p[0] + 22 * s + (i % 5) * (w + gx), p[1] + 84 * s + (i / 5) * (h + gx), w, h};
+        return new float[]{p[0] + 22 * s + (i % 6) * (w + gx), p[1] + 84 * s + (i / 6) * (h + gx), w, h};
     }
     private static boolean in(float[] r, float x, float y) { return x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]; }
 
@@ -297,7 +297,7 @@ public final class MosaicChrome {
         String[] steps = fr ? new String[]{"1.  Le téléphone et la voiture sur le même", "     Wi-Fi, ou le partage de connexion du téléphone", "2.  Vise ce code avec l’appareil photo", "3.  Regarde ou garde ce que tu veux"}
                 : new String[]{"1.  Phone and car in the same Wi-Fi,", "     or the hotspot of the phone", "2.  Point the camera at this code", "3.  Watch or save what you like"};
         for (int i = 0; i < steps.length; i++) p.text(steps[i], tx, y + (164 + i * 44) * s, 25 * s, false, Painter.LEFT, 0xFFD5DDE5);
-        String url = m.share.address.replaceFirst("^http://", "");
+        String url = m.share.address.substring(Math.min(7, m.share.address.length())); // Without http://
         float size = 25 * s, room = x + w - 36 * s - tx, wide = p.measure(url, size, true);
         p.text(url, tx, y + 376 * s, wide > room ? size * room / wide : size, true, Painter.LEFT, accent);
         p.text(fr ? "Se ferme tout seul après 10 minutes sans rien faire." : "Closes by itself after ten quiet minutes.", tx, y + 432 * s, 21 * s, false, Painter.LEFT, MUTED);
@@ -327,13 +327,27 @@ public final class MosaicChrome {
         }
         boolean close = kind == TileKind.TOP && m.zoomCm > 0 && m.park == null;
         if (close) label = m.zoomFront ? m.french ? "Zoom avant" : "Front zoom" : m.french ? "Zoom arrière" : "Rear zoom";
+        if (kind == TileKind.CORNER) label = (m.corner & 1) == 0 ? m.french ? "Coin avant gauche" : "Front left corner" : m.french ? "Coin avant droit" : "Front right corner";
+        if (kind == TileKind.CORNERS) {
+            float gap = CORNER_GAP * s;
+            p.fillRound(x + (w - gap) / 2, y, gap, h, 0, BACK); p.fillRound(x, y + (h - gap) / 2, w, gap, 0, BACK);
+            return;
+        }
         int cm = kind == TileKind.REAR ? m.rearCm : kind == TileKind.FRONT ? m.frontCm : close ? m.zoomCm : -1;
         // One big number is enough: it belongs to the picture that zooms in.
         if (m.zoomCm > 0 && m.park == null && !close && kind == (m.zoomFront ? TileKind.FRONT : TileKind.REAR) && zoomSeen(m)) cm = -1;
         boolean fits = cm <= 0 || w > 2 * p.measure(label, 23 * s, true) + 220 * s;
-        if (fits && kind != TileKind.KERB && (m.names() > 0 || close)) p.text(label, x + 22 * s, y + 30 * s, 23 * s, true, Painter.LEFT, fade(TEXT, close ? 1 : m.names()));
+        if (fits && kind != TileKind.KERB && (m.names() > 0 || close || kind == TileKind.CORNER)) p.text(label, x + 22 * s, y + 30 * s, 23 * s, true, Painter.LEFT, fade(TEXT, close || kind == TileKind.CORNER ? 1 : m.names()));
         if (kind == TileKind.KERB) kerb(p, m, c, s);
         if (cm > 0) distance(p, x + w / 2, y + 48 * s, cm, s);
+        if (kind == TileKind.CORNER && m.cornerGap != MosaicState.UNKNOWN) {
+            // Whoever keeps the wheel like this touches the kerb, or passes it by so much.
+            String text = m.cornerGap < 3 ? m.french ? "Ça touche" : "It touches" : (m.french ? "Trottoir " : "Kerb ") + m.cornerGap + " cm";
+            int color = m.cornerGap < 3 ? RED : m.cornerGap < 15 ? AMBER : TEXT;
+            float tw = p.measure(text, 26 * s, true) + 44 * s;
+            p.fillRound(x + (w - tw) / 2, y + h - 66 * s, tw, 50 * s, 25 * s, 0xE6101318);
+            p.text(text, x + w / 2, y + h - 41 * s, 26 * s, true, Painter.CENTER, color);
+        }
         if (kind.camera() == 3) for (int side = 0; side < 2; side++) if ((m.cross >> side & 1) != 0) crossing(p, side == 0 ? x + 58 * s : x + w - 58 * s, y + h / 2, side == 0 ? 1 : -1, s);
         int camera = kind.camera();
         if (camera >= 0 ? (m.cameras >> camera & 1) == 0 : m.cameras != 15) {
@@ -344,6 +358,8 @@ public final class MosaicChrome {
         }
     }
 
+    /** Between the four corners, for a height of 640. */
+    static final float CORNER_GAP = 8;
     /** Someone comes from this side: two arrows into the picture. */
     private static void crossing(Painter p, float cx, float cy, int way, float s) {
         p.fillRound(cx - 44 * s, cy - 44 * s, 88 * s, 88 * s, 26 * s, 0xE6101318);
@@ -613,6 +629,12 @@ public final class MosaicChrome {
         switch (kind) {
             case PLANET: p.ring(cx, cy + r * 0.35f, r * 0.72f, r * 0.13f, ink); p.fillRound(cx - r * 0.3f, cy - r * 0.95f, r * 0.6f, r * 0.42f, r * 0.12f, ink); p.ring(cx, cy + r * 0.35f, r * 1.1f, r * 0.06f, soft); return;
             case GAME: p.strokeRound(cx - r, cy - r * 0.6f, 2 * r, 1.25f * r, r * 0.5f, r * 0.13f, ink); p.polyline(new float[]{cx - r * 0.72f, cy, cx - r * 0.24f, cy}, false, r * 0.14f, ink); p.polyline(new float[]{cx - r * 0.48f, cy - r * 0.24f, cx - r * 0.48f, cy + r * 0.24f}, false, r * 0.14f, ink); p.circle(cx + r * 0.34f, cy + r * 0.14f, r * 0.12f, ink); p.circle(cx + r * 0.66f, cy - r * 0.12f, r * 0.12f, ink); return;
+            case CORNER: case CORNERS: // the corner of a car, or all of them
+                for (int i = kind == TileKind.CORNER ? 1 : 0; i < (kind == TileKind.CORNER ? 2 : 4); i++) {
+                    float ax = i % 2 == 0 ? -1 : 1, ay = i < 2 ? -1 : 1, q = kind == TileKind.CORNER ? 1.5f : 0.8f, ox = kind == TileKind.CORNER ? cx - r * .75f : cx + ax * r * .12f, oy = kind == TileKind.CORNER ? cy + r * .75f : cy + ay * r * .12f;
+                    p.polyline(new float[]{ox, oy + ay * q * r, ox + ax * q * r * .55f, oy + ay * q * r * .97f, ox + ax * q * r * .9f, oy + ay * q * r * .7f, ox + ax * q * r, oy + ay * q * r * .3f, ox + ax * q * r, oy}, false, r * .14f, ink);
+                }
+                return;
             case TOP: p.ring(cx, cy, r * 1.12f, r * 0.12f, soft); w *= 0.72f; h *= 0.72f; break;
             case REAR: p.fillPolygon(new float[]{cx - w * .8f, cy + h, cx + w * .8f, cy + h, cx + d, cy + h + r * .62f, cx - d, cy + h + r * .62f}, ink); cy -= r * .28f; break;
             case FRONT: p.fillPolygon(new float[]{cx - w * .8f, cy - h, cx + w * .8f, cy - h, cx + d, cy - h - r * .62f, cx - d, cy - h - r * .62f}, ink); cy += r * .28f; break;

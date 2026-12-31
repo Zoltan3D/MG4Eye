@@ -9,6 +9,8 @@ public enum TileKind {
     LEFT("left", "Côté gauche", "Left side"),
     RIGHT("right", "Côté droit", "Right side"),
     KERB("kerb", "Trottoir", "Kerb"),
+    CORNER("corner", "Coin avant", "Front corner"),
+    CORNERS("corners", "Les 4 coins", "All 4 corners"),
     PLANET("planet", "Mini planète", "Little planet"),
     GAME("game", "Jeu vidéo", "Video game");
 

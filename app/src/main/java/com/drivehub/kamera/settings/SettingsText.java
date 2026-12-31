@@ -11,7 +11,7 @@ public final class SettingsText {
     /** States, paths of a certain stick, and running jobs: restoring them would do harm. */
     private static final String[] NOT_KEPT = {"recordingActiveCameras", "recordingTotalCameras", "recordingStatus", "recordingLastError", "event", "surveillance", "dashcamUsbVolumeId",
             "dashcamUsbRelativePath", "dashcamActual", "dashcamStorageDiagnostic", "dashcamLastNameMs", "dashcamStatusIcon", "externalCamera", "oemAvmActive", "oemCameraAccessBlocked",
-            "oemTakeoverYield", "oemLaunchAttempted", "pending", "ambient", "mosaicAbsence", "mosaicParkedKerb", "settingsBackup", "testRecordEnabled", "fault", "failure"};
+            "oemTakeoverYield", "oemLaunchAttempted", "pending", "ambient", "mosaicAbsence", "mosaicParkedKerb", "settingsBackup", "testRecordEnabled", "fault", "failure", "speedStep", "fineSpeed", "ota"};
     private static final String[] KEPT_ANYWAY = {"ambientBrightnessEnabled", "dashcamStatusIconX", "dashcamStatusIconY"};
     private SettingsText() {}
 

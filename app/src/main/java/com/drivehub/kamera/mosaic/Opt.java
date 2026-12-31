@@ -22,6 +22,7 @@ public enum Opt {
     WIDTH(Page.PATHS, Kind.CHOICE, "Largeur", "Width", 0, 0, 1, 1, "", "Avec les rétros|Carrosserie", "With mirrors|Body only", TileKind.REAR),
     LENGTH(Page.PATHS, Kind.SLIDER, "Longueur", "Length", 30, 15, 50, 5, "dm", "", "", TileKind.REAR),
     WASH(Page.PATHS, Kind.SWITCH, "Rails de lavage auto (roues avant)", "Car wash rails (front wheels)", 0, 0, 1, 1, "", "", "", TileKind.FRONT),
+    LIMITS(Page.PATHS, Kind.SWITCH, "Contour exact et trajet des coins", "Exact outline and way of the corners", 1, 0, 1, 1, "", "", "", TileKind.CORNER),
     GUIDE_KMH(Page.PATHS, Kind.SLIDER, "Cachées au-dessus de", "Hidden above", 20, 5, 40, 5, "km/h", "", "", TileKind.REAR),
 
     SENSORS(Page.MARKS, Kind.SWITCH, "Arcs des capteurs", "Sensor arcs", 1, 0, 1, 1, "", "", "", TileKind.TOP),
@@ -35,6 +36,7 @@ public enum Opt {
     ZOOM_POWER(Page.ZOOM, Kind.CHOICE, "Force du zoom", "How close", 1, 0, 2, 1, "", "Moyen|Fort|À fond", "Medium|Strong|Maximum", TileKind.TOP),
     ZOOM_SIDE(Page.ZOOM, Kind.SWITCH, "Viser le coin le plus proche", "Aim at the nearest corner", 1, 0, 1, 1, "", "", "", TileKind.TOP),
     ZOOM_FRONT(Page.ZOOM, Kind.SWITCH, "Aussi à l’avant", "In front too", 1, 0, 1, 1, "", "", "", TileKind.TOP),
+    CORNER(Page.ZOOM, Kind.SWITCH, "Coin avant quand tu braques en marche arrière", "Front corner when steering in reverse", 1, 0, 1, 1, "", "", "", TileKind.CORNER),
 
     KERB_SIDE(Page.KERB, Kind.CHOICE, "Côté du trottoir", "Side of the kerb", 0, 0, 2, 1, "", "Clignotant|Droite|Gauche", "Indicator|Right|Left", TileKind.KERB),
     KERB_CM(Page.KERB, Kind.SWITCH, "Mesurer la distance", "Measure the distance", 1, 0, 1, 1, "", "", "", TileKind.KERB),

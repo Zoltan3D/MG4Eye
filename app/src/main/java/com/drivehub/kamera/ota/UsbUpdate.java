@@ -18,6 +18,7 @@ import java.util.Locale;
 /** A newer MG4Eye package copied onto the stick, for a car without network. It is read only, and signed like this one. */
 final class UsbUpdate {
     static final String SOURCE = "usb";
+    private static String knownFile = "", knownSha;
     private UsbUpdate() { }
 
     /** MG4Eye-0.3.8.apk, also as a browser renames it: "MG4Eye-0.3.8 (1).apk". */
@@ -39,14 +40,17 @@ final class UsbUpdate {
             for (File root : DashcamStorageManager.stickFolders(context)) for (File folder : new File[]{root, new File(root, "MG4Eye"), new File(root, "Download")}) {
                 File[] all = folder.listFiles((dir, name) -> named(name));
                 if (all != null) for (File f : all) {
-                    PackageInfo p = packages.getPackageArchiveInfo(f.getPath(), PackageManager.GET_SIGNATURES);
-                    if (p == null || !context.getPackageName().equals(p.packageName) || p.versionCode <= code || p.versionName == null || !genuine(packages, context, p)) continue;
+                    // The version alone is read quickly; checking who signed it takes the whole file.
+                    PackageInfo p = packages.getPackageArchiveInfo(f.getPath(), 0);
+                    if (p == null || !context.getPackageName().equals(p.packageName) || p.versionCode <= code || p.versionName == null) continue;
+                    p = packages.getPackageArchiveInfo(f.getPath(), PackageManager.GET_SIGNATURES);
+                    if (p == null || !genuine(packages, context, p)) { com.drivehub.kamera.dev.DevRuntimeLog.add("Ota", f.getName() + " : autre signature"); continue; }
                     best = f; code = p.versionCode; version = p.versionName;
                 }
             }
             if (best == null) return null;
-            String sha;
-            try (InputStream in = new FileInputStream(best)) { sha = OtaApkVerifier.computeSha256(in, null); }
+            String key = best.getPath() + best.length() + best.lastModified(), sha = key.equals(knownFile) ? knownSha : null;
+            if (sha == null) { try (InputStream in = new FileInputStream(best)) { sha = OtaApkVerifier.computeSha256(in, null); } knownSha = sha; knownFile = key; }
             OtaUpdateManager.SourceStatus none = new OtaUpdateManager.SourceStatus(SOURCE, true, best.getName());
             return new OtaUpdateManager.UpdateInfo(true, true, BuildConfig.VERSION_NAME, version, version, "", best.getPath(), best.getName(), sha, "", false, false, none, none, SOURCE);
         } catch (Exception unreadable) {

@@ -17,8 +17,9 @@ public final class ParkPanel {
     private static final double AXLE_BEHIND_MIDDLE = VehicleGeometry.MG4.lengthMm / 2000 - VehicleGeometry.MG4.rearOverhangMm / 1000;
     private static final int INK = 0xFF0A1420;
 
-    int[][] cells(int width, int height, int left, float s) {
+    int[][] cells(int width, int height, int left, float s, boolean corner) {
         int gap = Math.round(8 * s), top = Math.round((width - left) * 0.42f), x = left + top + gap;
+        if (corner) { int w = Math.round((width - x) * 0.36f), h = Math.round(height * 0.53f); return new int[][]{{left, 0, top, height}, {x, 0, width - x - w - gap, h}, {width - w, 0, w, h}}; }
         return new int[][]{{left, 0, top, height}, {x, 0, width - x, Math.round(height * 0.53f)}};
     }
     private static float[] panel(int width, int height, float rail, float s) {

@@ -92,7 +92,7 @@ public final class MosaicController {
         return refresh() | changed | interrupted;
     }
 
-    public void opened() { state.look = 0; state.share = null; state.score = null; state.alignOff = false; kerb = false; state.park = null; state.way = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.idle = 0; state.zoomCm = 0; state.toast = tune.on(Opt.SAFETY) ? safety(state.french) : ""; refresh(); }
+    public void opened() { state.look = 0; state.share = null; state.cornerOn = false; state.score = null; state.alignOff = false; kerb = false; state.park = null; state.way = null; state.screen = MosaicState.Screen.CAMERAS; state.playing = false; state.zoomed = -1; leaveEditing(); state.idle = 0; state.zoomCm = 0; state.toast = tune.on(Opt.SAFETY) ? safety(state.french) : ""; refresh(); }
     static String safety(boolean french) { return french ? "Regarde aussi autour de toi" : "Look around you as well"; }
 
     // ---- marks for parking ----
@@ -102,7 +102,11 @@ public final class MosaicController {
         if (state.score != null && ((state.scoreFor -= (float) seconds) <= 0 || Math.abs(signedKmh) > 3)) state.score = null;
     }
     /** Side whose kerb should be measured for the marks: 1 right, -1 left, 0 none. */
-    public int wantKerb() { return tune.on(Opt.SCORE) ? score.kerbSide() : 0; }
+    public int wantKerb() { return facing() ? park.spot().right ? -1 : 1 : state.cornerOn ? (state.corner & 1) != 0 ? 1 : -1 : tune.on(Opt.SCORE) ? score.kerbSide() : 0; }
+    /** Before the first move the kerb on the other side of the street counts. */
+    private boolean facing() { return state.park != null && state.way == null && park.phase() == ParkAssist.Phase.PLACE && park.spot().parallel && !park.spot().leaving; }
+    private double facingFor;
+    private boolean facingRight;
     /** The screen has something to show before it closes in P. */
     public boolean scoring() { return tune.on(Opt.SCORE) && (state.score != null || gear != P && score.running()); }
     private void marks() {
@@ -271,6 +275,48 @@ public final class MosaicController {
         else if (state.zoomCm > 0 && ((zoomHold += seconds) > 0.8f || !usable || state.zoomFront == back)) state.zoomCm = 0;
         return was != state.borrowed();
     }
+    private float cornerFor;
+    /**
+     * Steering while reversing swings the front out to the other side, where nobody looks.
+     * @param curvature per mm, positive right, NaN when unknown
+     * @return true when the cells have to be laid out again
+     */
+    public boolean corner(double curvature, float kmh, float seconds) {
+        boolean was = state.cornerOn;
+        if (Double.isFinite(curvature)) state.corner = com.drivehub.kamera.steering.BodyOutline.swinging(curvature, state.corner);
+        boolean may = tune.on(Opt.CORNER) && state.screen == MosaicState.Screen.CAMERAS && !state.editing && !(kmh > 10)
+                && (state.park != null ? state.way == null && park.guiding() : state.reversing);
+        double much = Double.isFinite(curvature) ? Math.abs(curvature) * 4100 : 0;
+        // Comes when the wheels are clearly turned, and stays while they are turned over to the other side.
+        cornerFor = !may ? 0 : (much > 0.4) == was ? 0 : !was || much < 0.2 ? cornerFor + seconds : 0;
+        if (!may) state.cornerOn = false;
+        else if (cornerFor > (was ? 2.5f : 0.25f)) { state.cornerOn = !was; cornerFor = 0; }
+        measureCorner(curvature, seconds);
+        return was != state.cornerOn;
+    }
+    private int gapOf = -1;
+    private double gapFor;
+    /** Does the front go over the kerb on this side if the wheels stay as they are? */
+    private void measureCorner(double curvature, double seconds) {
+        state.cornerGap = MosaicState.UNKNOWN;
+        if (!state.cornerOn || !Double.isFinite(curvature)) { gapFor = 0; return; }
+        // The first moments after a change still belong to the other side.
+        if (gapOf != state.corner) { gapOf = state.corner; gapFor = 0; } else gapFor += seconds;
+        double axle = com.drivehub.kamera.steering.VehicleGeometry.MG4.rearAxleY(0), half = com.drivehub.kamera.steering.VehicleGeometry.MG4.widthMm / 2;
+        double[] line = null;
+        boolean right = (state.corner & 1) != 0;
+        if (state.park != null && !Double.isNaN(park.edge()) && park.spot().right != right) {
+            double[] e = park.edgeLine();
+            if (e != null) line = new double[]{e[1] * 1000, axle - e[0] * 1000, e[3] * 1000, axle - e[2] * 1000};
+        }
+        if (line == null && gapFor > 1.2 && state.kerbFront > 0 && state.kerbRear > 0) {
+            double side = right ? 1 : -1;
+            line = new double[]{side * (half + state.kerbFront * 10), com.drivehub.kamera.steering.VehicleGeometry.MG4.frontAxleY(0), side * (half + state.kerbRear * 10), axle};
+        }
+        if (line == null) return;
+        double gap = com.drivehub.kamera.steering.BodyOutline.gap(state.corner, curvature, state.reversing || state.park != null && park.distance() < 0 ? -2.6 : 2.6, line) / 10;
+        if (gap < 150) state.cornerGap = (int) Math.floor(gap);
+    }
     private static float aside(int[] sectors) {
         int best = -1; float sum = 0; int n = 0;
         for (int v : sectors) if (v > 0 && (best < 0 || v < best)) best = v;
@@ -345,6 +391,12 @@ public final class MosaicController {
             boolean looked = state.onLines && !followed && !held || settled && tries >= (park.spot().parallel ? 0 : 2) && !followed;
             if (!state.reversing || park.phase() != ParkAssist.Phase.PLACE) startIn = 0;
             else if (looked || startIn <= 0) { startIn = 0; park.confirm(); }
+        }
+        if (!facing() || facingRight != park.spot().right) { facingFor = 0; facingRight = park.spot().right; }
+        else if ((facingFor += seconds) > 1.5 && Math.abs(signedKmh) < 0.3 && state.kerbFront > 0 && state.kerbRear > 0) {
+            // Next to both axles; the nearer end counts.
+            double side = park.spot().right ? -1 : 1, half = com.drivehub.kamera.steering.VehicleGeometry.MG4.widthMm / 2000, base = com.drivehub.kamera.steering.VehicleGeometry.MG4.wheelbaseMm / 1000;
+            park.seeEdge(Math.min(park.edgeAt(base, side * (half + state.kerbFront / 100.0)), park.edgeAt(0, side * (half + state.kerbRear / 100.0))));
         }
         park.update(signedKmh, curvaturePerMm * 1000, state.rearCm, state.frontCm, seconds);
         // Stopped: one careful look at the lines from here. Driving on: the old lines are gone.
